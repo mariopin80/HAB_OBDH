@@ -1,0 +1,78 @@
+name: Publish v5.0 research baseline
+on:
+  push:
+    branches: [release/v5.0]
+    paths: ['.transfer/v5.0/**']
+permissions:
+  contents: write
+concurrency:
+  group: hab-obdh-v5-0-publication
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: release/v5.0
+      - name: Reconstruct and validate complete original package
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, os, pathlib, shutil, subprocess, zipfile
+          root = pathlib.Path.cwd()
+          parts = sorted((root / '.transfer/v5.0').glob('part_*.bin'))
+          assert len(parts) == 13, 'Incomplete transfer'
+          archive = pathlib.Path(os.environ['RUNNER_TEMP']) / 'HAB_OBDH_v5.0_research_baseline.zip'
+          archive.write_bytes(b''.join(p.read_bytes() for p in parts))
+          assert hashlib.sha256(archive.read_bytes()).hexdigest() == 'fbf62012f898b8958b7d1d6c01d0fa1db3ab1e982f2809a64ab6637310439291'
+          prefix = 'HAB_OBDH_v5.0/'
+          with zipfile.ZipFile(archive) as z:
+              assert z.testzip() is None
+              expected = {}
+              for line in z.read(prefix + 'SHA256SUMS.txt').decode('utf-8').splitlines():
+                  digest, name = line.split('  ', 1)
+                  p = pathlib.PurePosixPath(name)
+                  assert not p.is_absolute() and '..' not in p.parts and '.git' not in p.parts
+                  expected[name] = digest
+              assert len(expected) == 164
+              assert len(z.namelist()) == 165
+              assert set(z.namelist()) == {prefix+n for n in expected} | {prefix+'SHA256SUMS.txt'}
+              for name, digest in expected.items():
+                  assert hashlib.sha256(z.read(prefix+name)).hexdigest() == digest, name
+              for name in list(expected)+['SHA256SUMS.txt']:
+                  dest = root / name
+                  dest.parent.mkdir(parents=True, exist_ok=True)
+                  dest.write_bytes(z.read(prefix+name))
+          for name, extra in [
+              ('CHANGELOG.md', '\n\n## v5.0 - Experimental research baseline\n\nSee [release notes](RELEASE_NOTES_v5.0.md) and the [engineering report](docs/ENGINEERING_REPORT.pt-BR.md).\n'),
+              ('CHANGELOG.pt-BR.md', '\n\n## v5.0 - Baseline experimental de pesquisa\n\nConsulte as [notas da versão](RELEASE_NOTES_v5.0.md) e o [relatório de engenharia](docs/ENGINEERING_REPORT.pt-BR.md).\n')]:
+              p = root / name
+              if p.exists() and '## v5.0' not in p.read_text(encoding='utf-8'):
+                  with p.open('a', encoding='utf-8') as f: f.write(extra)
+          shutil.rmtree(root / '.transfer/v5.0')
+          subprocess.run(['git','config','core.autocrlf','false'],check=True)
+          subprocess.run(['git','add','-A'],check=True)
+          for name, digest in expected.items():
+              staged = subprocess.check_output(['git','show',':'+name])
+              assert hashlib.sha256(staged).hexdigest() == digest, 'Staged hash mismatch: '+name
+          print('All 164 manifest entries verified; complete 165-file original package preserved.')
+          PY
+      - name: Commit the verified research archive and publish prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code --tags origin refs/tags/v5.0 >/dev/null; then
+            echo 'v5.0 already exists; refusing to overwrite it.'
+            exit 1
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Complete v5.0 research baseline with verified original artifacts'
+          sha=$(git rev-parse HEAD)
+          git push origin HEAD:refs/heads/release/v5.0
+          gh release create v5.0 "$RUNNER_TEMP/HAB_OBDH_v5.0_research_baseline.zip" --repo mariopin80/HAB_OBDH --target "$sha" --prerelease --title 'v5.0 — Model-based OBDH research baseline' --notes-file RELEASE_NOTES_v5.0.md
+          gh release view v5.0 --repo mariopin80/HAB_OBDH --json url,tagName,isPrerelease
