@@ -1,0 +1,1162 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<!DOCTYPE nta PUBLIC "-//Uppaal Team//DTD Flat System 1.6//EN" "http://www.it.uu.se/research/group/darts/uppaal/flat-1_6.dtd">
+<nta>
+  <declaration>/******** SYSTEM CONSTANTS ********/
+
+const int VBAT_MIN = 390;
+const int VBAT_RECOVERY = 401;
+const int MIN_SATELLITES = 4;
+
+const int NIGHT_START = 21;
+const int NIGHT_END = 11;
+
+const int SLEEP_NORMAL = 4;
+const int SLEEP_LANDED = 8;
+
+const int TX_CLIMB_LOW = 60;
+const int TX_CLIMB_HIGH = 600;
+const int TX_DESCENT = 30;
+const int TX_LANDED = 300;
+const int TX_SAFE = 600;
+
+/******** MISSION PHASE IDENTIFIERS ********/
+
+const int P_UNKNOWN = 0;
+const int P_PRELAUNCH = 1;
+const int P_CLIMB = 2;
+const int P_DESCENT = 3;
+const int P_LANDED = 4;
+
+/******** EPS DATA ********/
+
+int[0,1023] vbat = 0;
+bool eps_valid = false;
+
+/******** GNSS DATA ********/
+
+int[0,99] satellites = 0;
+int[0,23] hour = 0;
+bool gnss_valid = false;
+bool time_valid = false;
+
+/******** SYSTEM STATUS ********/
+
+bool init_done = false;
+bool new_mission = true; // Cold-start scenario; resets are deferred.
+bool critical_fault = false;
+bool recovery_ready = false;
+
+/******** MISSION EVENTS ********/
+
+bool launch_detected = false;
+bool descent_detected = false;
+bool landing_detected = false;
+
+/******** MISSION CONTEXT ********/
+
+int[0,4] last_phase = P_UNKNOWN;
+int[0,4] detected_phase = P_UNKNOWN;
+
+
+/******** VERSION 5.4 - SUBSYSTEM INTERFACES ********/
+// Interfaces retained from 5.4; executable handshakes added in 5.5.
+// Provider values and OBDH samples are distinct. Initial zeros are placeholders,
+// not measurements. Validity flags must be set when acquisition is modeled.
+
+/******** EPS: ANALOG INPUTS ********/
+// Provider signals: A1 (battery), A0 (solar panel), 10-bit ADC equivalent.
+int[0,1023] eps_vbat_adc = 410; // Representative initial supply.
+int[0,1023] eps_vpv_adc = 0;
+// OBDH samples: vbat and eps_valid already declared above.
+int[0,1023] vpv = 0;
+// No communication channel: the OBDH samples the analog inputs.
+
+/******** GNSS: UART DATA ********/
+// Provider values. Position and UTC validity are independent.
+// GNSS altitude is signed, in metres; speed is in cm/s (model abstraction).
+// Raw coordinates/date/course/HDOP are payload details, not control inputs here.
+int[0,99] gnss_satellites = 0;
+int[-500,45000] gnss_altitude_m = 0;
+int[0,20000] gnss_speed_cms = 0;
+int[0,23] gnss_hour = 0;
+int[0,59] gnss_minute = 0;
+int[0,59] gnss_second = 0;
+bool gnss_position_valid = false;
+bool gnss_utc_valid = false;
+// UART data publication; a sleeping OBDH need not receive a broadcast.
+broadcast chan gnss_data;
+// OBDH samples: satellites, hour, gnss_valid, time_valid already declared.
+int[-500,45000] altitude_m = 0;
+int[0,20000] speed_cms = 0;
+int[0,59] minute = 0;
+int[0,59] second = 0;
+// Saturating ages in seconds, 60 = stale/unknown sentinel for this abstraction.
+// Separate ages prevent UTC validity from depending on position validity.
+const int AGE_LIMIT = 60;
+int[0,AGE_LIMIT] gnss_age_s = AGE_LIMIT;
+int[0,AGE_LIMIT] utc_age_s = AGE_LIMIT;
+// Derived by OBDH, not supplied as flight-phase events by GNSS.
+int[-20000,20000] vertical_speed_cms = 0;
+int[-500,45000] launch_altitude_m = 0;
+int[-500,45000] max_altitude_m = 0;
+bool launch_altitude_valid = false;
+bool max_altitude_valid = false;
+
+/******** COMM: UART AND MODE CONTROL ********/
+// Power selection belongs to OBDH; no extra transceiver locations.
+const int TX_POWER_LOW = 20;
+const int TX_POWER_HIGH = 30;
+int[20,30] comm_tx_power = TX_POWER_LOW;
+// Atomic abstract transfer, not proof of RF delivery.
+chan comm_tx;
+// Reserved for future receive processing; v4.0 has no application RX handler.
+broadcast chan comm_rx;
+// Payload abstracted: no bit-level LoRa or packet structure here.
+
+/******** SENSORS: ONEWIRE AND I2C ********/
+// Three external temperatures plus BMP180 temperature (0.1 deg C).
+// Bounds are modeling choices, not calibrated hardware limits.
+int[-1000,1500] temp1_dC = 0;
+int[-1000,1500] temp2_dC = 0;
+int[-1000,1500] temp3_dC = 0;
+int[-1000,1500] temp_bmp_dC = 0;
+// readPressure() in original firmware returns Pa (not kPa).
+int[0,120000] pressure_pa = 0;
+int[-500,45000] baro_altitude_m = 0;
+bool temp1_valid = false;
+bool temp2_valid = false;
+bool temp3_valid = false;
+bool barometer_valid = false;
+// OBDH initiates reads; result sampled on the abstract transaction.
+chan temperature_read;
+chan barometer_read;
+
+/******** SDCARD: SPI ********/
+// Availability and result of the last attempted operation are different.
+bool sd_available = false;
+bool sd_write_ok = false;
+chan sd_init;
+chan sd_write;
+// A failed write must not indefinitely block the OBDH; model this in 5.5.
+
+/******** ENVIRONMENT: EXTERNAL PHYSICS ********/
+// True mission phase, never used directly as an OBDH transition guard.
+int[P_PRELAUNCH,P_LANDED] env_phase = P_PRELAUNCH;
+int[-500,45000] env_altitude_m = 600;
+int[-20000,20000] env_vertical_speed_cms = 0;
+bool env_solar_available = true;
+int[0,23] env_hour = 12;
+int[0,59] env_minute = 0;
+int[0,59] env_second = 0;
+// Physical phase, solar generation and UTC will evolve in later versions.
+
+/******** AUXILIARY FUNCTIONS ********/
+
+bool critical()
+{
+    return !eps_valid ||
+           vbat &lt;= VBAT_MIN ||
+           critical_fault;
+}
+
+bool energy_recovered()
+{
+    return eps_valid &amp;&amp;
+           vbat &gt; VBAT_RECOVERY;
+}
+
+bool night_period()
+{
+    return time_valid &amp;&amp;
+           (hour &gt;= NIGHT_START ||
+            hour &lt; NIGHT_END);
+}
+
+bool gnss_available()
+{
+    return gnss_valid &amp;&amp;
+           gnss_age_s &lt; AGE_LIMIT &amp;&amp;
+           satellites &gt;= MIN_SATELLITES;
+}
+
+bool recovery_allowed()
+{
+    return energy_recovered() &amp;&amp;
+           !critical_fault &amp;&amp;
+           recovery_ready &amp;&amp;
+           !(last_phase == P_LANDED &amp;&amp;
+             (!time_valid || night_period()));
+}
+
+bool phase_allowed(int phase)
+{
+    return !critical() &amp;&amp;
+           detected_phase == phase &amp;&amp;
+           phase &gt;= last_phase &amp;&amp;
+           (phase != P_LANDED || last_phase == P_LANDED || gnss_available());
+}
+
+/******** VERSION 5.5 - UNTIMED INTERFACE INTEGRATION ********/
+// Step is an internal sequential execution index, not a mission phase.
+const int C_START=0, C_GNSS=1, C_TEMP=2, C_BARO=3, C_SD=4, C_EVAL=5, C_INIT_EPS=6, C_SAFE_CHOICE=7;
+int[0,7] cycle_step = C_START;
+bool beacon_due = false;
+bool tx_seen = false; // Sticky observation, not RF acknowledgement.
+bool rx_seen = false; // Reserved; original firmware has no RX handler.
+int[0,20000] env_speed_cms = 0;
+
+void sample_eps() {
+    vbat = eps_vbat_adc;
+    vpv = eps_vpv_adc;
+    eps_valid = true;
+}
+
+void publish_gnss(bool fix, bool utc_ok) {
+    gnss_position_valid = fix;
+    gnss_utc_valid = utc_ok;
+    gnss_satellites = fix ? 6 : 0;
+    gnss_altitude_m = fix ? env_altitude_m : 0;
+    gnss_speed_cms = fix ? env_speed_cms : 0;
+    gnss_hour = env_hour;
+    gnss_minute = env_minute;
+    gnss_second = env_second;
+}
+
+// Successive-sample evidence ONLY. No real velocity or persistence until 5.6.
+// The OBDH never reads env_phase or the true altitude directly.
+void sample_gnss() {
+    bool old_valid = gnss_available();
+    bool rising = false;
+    bool falling = false;
+    bool stable = false;
+    if (old_valid &amp;&amp; gnss_position_valid) {
+        rising = gnss_altitude_m &gt; altitude_m;
+        falling = gnss_altitude_m &lt; altitude_m;
+        stable = gnss_altitude_m == altitude_m;
+    }
+    satellites = gnss_satellites;
+    gnss_valid = gnss_position_valid;
+    gnss_age_s = gnss_valid ? 0 : AGE_LIMIT;
+    time_valid = gnss_utc_valid;
+    utc_age_s = time_valid ? 0 : AGE_LIMIT;
+    if (time_valid) {
+        hour = gnss_hour; minute = gnss_minute; second = gnss_second;
+    }
+    launch_detected = false; descent_detected = false; landing_detected = false;
+    detected_phase = P_UNKNOWN;
+    if (last_phase == P_LANDED) detected_phase = P_LANDED;
+    if (gnss_available()) {
+        altitude_m = gnss_altitude_m;
+        speed_cms = gnss_speed_cms;
+        if (!launch_altitude_valid &amp;&amp; (last_phase == P_PRELAUNCH || (last_phase == P_UNKNOWN &amp;&amp; new_mission))) {
+            launch_altitude_m = altitude_m; launch_altitude_valid = true;
+        }
+        if (!max_altitude_valid || altitude_m &gt; max_altitude_m) {
+            max_altitude_m = altitude_m; max_altitude_valid = true;
+        }
+        launch_detected = launch_altitude_valid &amp;&amp; altitude_m &gt;= launch_altitude_m + 50 &amp;&amp; rising;
+        descent_detected = max_altitude_valid &amp;&amp; altitude_m + 100 &lt;= max_altitude_m &amp;&amp; falling;
+        landing_detected = last_phase &gt;= P_CLIMB &amp;&amp; stable &amp;&amp; speed_cms &lt; 100 &amp;&amp; launch_altitude_valid &amp;&amp; altitude_m &lt;= launch_altitude_m + 50;
+        if (last_phase != P_LANDED) {
+            if (landing_detected) detected_phase = P_LANDED;
+            else if (descent_detected || (last_phase == P_DESCENT &amp;&amp; falling)) detected_phase = P_DESCENT;
+            else if (last_phase &lt;= P_CLIMB &amp;&amp; (launch_detected || (last_phase == P_CLIMB &amp;&amp; rising))) detected_phase = P_CLIMB;
+            else if (last_phase &lt;= P_PRELAUNCH &amp;&amp; stable &amp;&amp; !launch_detected &amp;&amp; launch_altitude_valid &amp;&amp; altitude_m &lt;= launch_altitude_m + 10 &amp;&amp; speed_cms &lt; 100) detected_phase = P_PRELAUNCH;
+        }
+    }
+}
+
+bool safe_beacon_allowed() {
+    // Conservative provisional inhibit: no post-landing beacon during night or unknown UTC.
+    return eps_valid &amp;&amp; vbat &gt; VBAT_MIN &amp;&amp; !critical_fault &amp;&amp;
+           (last_phase != P_LANDED || (time_valid &amp;&amp; !night_period()));
+}
+</declaration>
+  <template>
+    <name x="5" y="5">OBDH</name>
+    <location id="id0" x="76" y="-238">
+      <name x="85" y="-229">INITIALIZATION</name>
+    </location>
+    <location id="id1" x="76" y="-110">
+      <name x="85" y="-102">PRELAUNCH</name>
+    </location>
+    <location id="id2" x="76" y="25">
+      <name x="85" y="34">CLIMB</name>
+    </location>
+    <location id="id3" x="76" y="153">
+      <name x="85" y="161">DESCENT</name>
+    </location>
+    <location id="id4" x="76" y="280">
+      <name x="85" y="289">LANDED</name>
+    </location>
+    <location id="id5" x="603" y="280">
+      <name x="595" y="297">SAFE</name>
+    </location>
+    <location id="id6" x="-297" y="-110">
+      <name x="-331" y="-144">RECOVERY</name>
+    </location>
+    <location id="id7" x="76" y="357">
+      <name x="85" y="365">NIGHT</name>
+    </location>
+    <init ref="id0"/>
+    <transition id="id8">
+      <source ref="id7"/>
+      <target ref="id5"/>
+      <label kind="guard" x="310" y="333">cycle_step == C_EVAL &amp;&amp;
+(critical() || (time_valid &amp;&amp; !night_period()))</label>
+      <label kind="assignment" x="310" y="369">cycle_step = C_START, beacon_due = false</label>
+      <nail x="561" y="357"/>
+    </transition>
+    <transition id="id9">
+      <source ref="id4"/>
+      <target ref="id7"/>
+      <label kind="guard" x="90" y="320">cycle_step == C_EVAL &amp;&amp;
+(!critical() &amp;&amp; night_period())</label>
+      <label kind="assignment" x="90" y="356">cycle_step = C_START, beacon_due = false</label>
+    </transition>
+    <transition id="id10">
+      <source ref="id0"/>
+      <target ref="id1"/>
+      <label kind="guard" x="90" y="-200">cycle_step == C_EVAL &amp;&amp;
+(init_done &amp;&amp; new_mission &amp;&amp;
+last_phase == P_UNKNOWN &amp;&amp; !critical())</label>
+      <label kind="assignment" x="90" y="-165">last_phase = P_PRELAUNCH,
+new_mission = false,
+cycle_step = C_START, beacon_due = false</label>
+    </transition>
+    <transition id="id11">
+      <source ref="id1"/>
+      <target ref="id2"/>
+      <label kind="guard" x="90" y="-76">cycle_step == C_EVAL &amp;&amp;
+(!critical() &amp;&amp; gnss_available() &amp;&amp;
+launch_detected)</label>
+      <label kind="assignment" x="90" y="-42">last_phase = P_CLIMB,
+cycle_step = C_START, beacon_due = false</label>
+    </transition>
+    <transition id="id12">
+      <source ref="id2"/>
+      <target ref="id3"/>
+      <label kind="guard" x="90" y="60">cycle_step == C_EVAL &amp;&amp;
+(!critical() &amp;&amp; gnss_available() &amp;&amp;
+descent_detected)</label>
+      <label kind="assignment" x="90" y="94">last_phase = P_DESCENT,
+cycle_step = C_START, beacon_due = false</label>
+    </transition>
+    <transition id="id13">
+      <source ref="id3"/>
+      <target ref="id4"/>
+      <label kind="guard" x="90" y="187">cycle_step == C_EVAL &amp;&amp;
+(!critical() &amp;&amp; gnss_available() &amp;&amp;
+landing_detected)</label>
+      <label kind="assignment" x="90" y="222">last_phase = P_LANDED,
+cycle_step = C_START, beacon_due = false</label>
+    </transition>
+    <transition id="id14">
+      <source ref="id0"/>
+      <target ref="id5"/>
+      <label kind="guard" x="240" y="-280">cycle_step == C_EVAL &amp;&amp;
+(init_done &amp;&amp; (critical() || !new_mission ||
+last_phase != P_UNKNOWN))</label>
+      <label kind="assignment" x="240" y="-226">cycle_step = C_START, beacon_due = false</label>
+      <nail x="578" y="-238"/>
+    </transition>
+    <transition id="id15">
+      <source ref="id1"/>
+      <target ref="id5"/>
+      <label kind="guard" x="425" y="-134">cycle_step == C_EVAL &amp;&amp;
+(critical())</label>
+      <label kind="assignment" x="425" y="-98">cycle_step = C_START, beacon_due = false</label>
+      <nail x="561" y="-110"/>
+    </transition>
+    <transition id="id16">
+      <source ref="id2"/>
+      <target ref="id5"/>
+      <label kind="guard" x="425" y="1">cycle_step == C_EVAL &amp;&amp;
+(critical())</label>
+      <label kind="assignment" x="425" y="37">cycle_step = C_START, beacon_due = false</label>
+      <nail x="552" y="25"/>
+    </transition>
+    <transition id="id17">
+      <source ref="id3"/>
+      <target ref="id5"/>
+      <label kind="guard" x="425" y="129">cycle_step == C_EVAL &amp;&amp;
+(critical())</label>
+      <label kind="assignment" x="425" y="165">cycle_step = C_START, beacon_due = false</label>
+      <nail x="561" y="153"/>
+    </transition>
+    <transition id="id18">
+      <source ref="id4"/>
+      <target ref="id5"/>
+      <label kind="guard" x="425" y="256">cycle_step == C_EVAL &amp;&amp;
+(critical())</label>
+      <label kind="assignment" x="425" y="292">cycle_step = C_START, beacon_due = false</label>
+    </transition>
+    <transition id="id19">
+      <source ref="id5"/>
+      <target ref="id6"/>
+      <label kind="guard" x="-150" y="415">cycle_step == C_EVAL &amp;&amp;
+(recovery_allowed())</label>
+      <label kind="assignment" x="100" y="415">detected_phase = P_UNKNOWN,
+cycle_step = C_START, beacon_due = false, recovery_ready = false</label>
+      <nail x="586" y="408"/>
+      <nail x="-297" y="408"/>
+    </transition>
+    <transition id="id20">
+      <source ref="id6"/>
+      <target ref="id1"/>
+      <label kind="guard" x="-180" y="-155">cycle_step == C_EVAL &amp;&amp;
+(phase_allowed(P_PRELAUNCH))</label>
+      <label kind="assignment" x="-180" y="-104">last_phase = P_PRELAUNCH,
+cycle_step = C_START, beacon_due = false, new_mission = false</label>
+    </transition>
+    <transition id="id21">
+      <source ref="id6"/>
+      <target ref="id2"/>
+      <label kind="guard" x="-180" y="-19">cycle_step == C_EVAL &amp;&amp;
+(phase_allowed(P_CLIMB))</label>
+      <label kind="assignment" x="-180" y="31">last_phase = P_CLIMB,
+cycle_step = C_START, beacon_due = false, new_mission = false</label>
+      <nail x="-263" y="25"/>
+    </transition>
+    <transition id="id22">
+      <source ref="id6"/>
+      <target ref="id3"/>
+      <label kind="guard" x="-180" y="109">cycle_step == C_EVAL &amp;&amp;
+(phase_allowed(P_DESCENT))</label>
+      <label kind="assignment" x="-180" y="159">last_phase = P_DESCENT,
+cycle_step = C_START, beacon_due = false, new_mission = false</label>
+      <nail x="-246" y="153"/>
+    </transition>
+    <transition id="id23">
+      <source ref="id6"/>
+      <target ref="id4"/>
+      <label kind="guard" x="-180" y="236">cycle_step == C_EVAL &amp;&amp;
+(phase_allowed(P_LANDED))</label>
+      <label kind="assignment" x="-180" y="286">last_phase = P_LANDED,
+cycle_step = C_START, beacon_due = false, new_mission = false</label>
+      <nail x="-246" y="280"/>
+    </transition>
+    <transition id="id24">
+      <source ref="id6"/>
+      <target ref="id5"/>
+      <label kind="guard" x="-150" y="367">cycle_step == C_EVAL &amp;&amp;
+(critical())</label>
+      <label kind="assignment" x="-150" y="403">cycle_step = C_START, beacon_due = false</label>
+      <nail x="-280" y="391"/>
+      <nail x="569" y="391"/>
+    </transition>
+    <transition id="id200">
+      <source ref="id0"/>
+      <target ref="id0"/>
+      <label kind="guard" x="-159" y="-294">cycle_step == C_START</label>
+      <label kind="synchronisation" x="-159" y="-276">sd_init!</label>
+      <label kind="assignment" x="-159" y="-258">cycle_step = C_INIT_EPS</label>
+      <nail x="11" y="-276"/>
+      <nail x="-29" y="-276"/>
+      <nail x="-29" y="-200"/>
+      <nail x="11" y="-200"/>
+    </transition>
+    <transition id="id201">
+      <source ref="id0"/>
+      <target ref="id0"/>
+      <label kind="guard" x="-304" y="-299">cycle_step == C_INIT_EPS</label>
+      <label kind="assignment" x="-304" y="-281">sample_eps(), init_done = true, cycle_step = C_EVAL</label>
+      <nail x="-134" y="-281"/>
+      <nail x="-174" y="-281"/>
+      <nail x="-174" y="-195"/>
+      <nail x="-134" y="-195"/>
+    </transition>
+    <transition id="id202">
+      <source ref="id1"/>
+      <target ref="id1"/>
+      <label kind="guard" x="-159" y="-166">cycle_step == C_START</label>
+      <label kind="assignment" x="-159" y="-148">sample_eps(), beacon_due = false, cycle_step = (critical() ? C_EVAL : C_GNSS)</label>
+      <nail x="11" y="-148"/>
+      <nail x="-29" y="-148"/>
+      <nail x="-29" y="-72"/>
+      <nail x="11" y="-72"/>
+    </transition>
+    <transition id="id203">
+      <source ref="id1"/>
+      <target ref="id1"/>
+      <label kind="guard" x="-304" y="-171">cycle_step == C_GNSS</label>
+      <label kind="synchronisation" x="-304" y="-153">gnss_data?</label>
+      <label kind="assignment" x="-304" y="-135">sample_gnss(), cycle_step = C_TEMP</label>
+      <nail x="-134" y="-153"/>
+      <nail x="-174" y="-153"/>
+      <nail x="-174" y="-67"/>
+      <nail x="-134" y="-67"/>
+    </transition>
+    <transition id="id204">
+      <source ref="id1"/>
+      <target ref="id1"/>
+      <label kind="guard" x="-449" y="-176">cycle_step == C_TEMP</label>
+      <label kind="synchronisation" x="-449" y="-158">temperature_read!</label>
+      <label kind="assignment" x="-449" y="-140">cycle_step = C_BARO</label>
+      <nail x="-279" y="-158"/>
+      <nail x="-319" y="-158"/>
+      <nail x="-319" y="-62"/>
+      <nail x="-279" y="-62"/>
+    </transition>
+    <transition id="id205">
+      <source ref="id1"/>
+      <target ref="id1"/>
+      <label kind="guard" x="-594" y="-181">cycle_step == C_BARO</label>
+      <label kind="synchronisation" x="-594" y="-163">barometer_read!</label>
+      <label kind="assignment" x="-594" y="-145">cycle_step = C_EVAL</label>
+      <nail x="-424" y="-163"/>
+      <nail x="-464" y="-163"/>
+      <nail x="-464" y="-57"/>
+      <nail x="-424" y="-57"/>
+    </transition>
+    <transition id="id206">
+      <source ref="id1"/>
+      <target ref="id1"/>
+      <label kind="guard" x="-739" y="-186">cycle_step == C_EVAL &amp;&amp; !critical() &amp;&amp; !(launch_detected &amp;&amp; gnss_available())</label>
+      <label kind="synchronisation" x="-739" y="-168">comm_tx!</label>
+      <label kind="assignment" x="-739" y="-150">comm_tx_power = TX_POWER_LOW, cycle_step = C_START</label>
+      <nail x="-569" y="-168"/>
+      <nail x="-609" y="-168"/>
+      <nail x="-609" y="-52"/>
+      <nail x="-569" y="-52"/>
+    </transition>
+    <transition id="id207">
+      <source ref="id2"/>
+      <target ref="id2"/>
+      <label kind="guard" x="-159" y="-31">cycle_step == C_START</label>
+      <label kind="assignment" x="-159" y="-13">sample_eps(), beacon_due = false, cycle_step = (critical() ? C_EVAL : C_GNSS)</label>
+      <nail x="11" y="-13"/>
+      <nail x="-29" y="-13"/>
+      <nail x="-29" y="63"/>
+      <nail x="11" y="63"/>
+    </transition>
+    <transition id="id208">
+      <source ref="id2"/>
+      <target ref="id2"/>
+      <label kind="guard" x="-304" y="-36">cycle_step == C_GNSS</label>
+      <label kind="synchronisation" x="-304" y="-18">gnss_data?</label>
+      <label kind="assignment" x="-304" y="0">sample_gnss(), cycle_step = C_TEMP</label>
+      <nail x="-134" y="-18"/>
+      <nail x="-174" y="-18"/>
+      <nail x="-174" y="68"/>
+      <nail x="-134" y="68"/>
+    </transition>
+    <transition id="id209">
+      <source ref="id2"/>
+      <target ref="id2"/>
+      <label kind="guard" x="-449" y="-41">cycle_step == C_TEMP</label>
+      <label kind="synchronisation" x="-449" y="-23">temperature_read!</label>
+      <label kind="assignment" x="-449" y="-5">cycle_step = C_BARO</label>
+      <nail x="-279" y="-23"/>
+      <nail x="-319" y="-23"/>
+      <nail x="-319" y="73"/>
+      <nail x="-279" y="73"/>
+    </transition>
+    <transition id="id210">
+      <source ref="id2"/>
+      <target ref="id2"/>
+      <label kind="guard" x="-594" y="-46">cycle_step == C_BARO</label>
+      <label kind="synchronisation" x="-594" y="-28">barometer_read!</label>
+      <label kind="assignment" x="-594" y="-10">cycle_step = C_SD</label>
+      <nail x="-424" y="-28"/>
+      <nail x="-464" y="-28"/>
+      <nail x="-464" y="78"/>
+      <nail x="-424" y="78"/>
+    </transition>
+    <transition id="id211">
+      <source ref="id2"/>
+      <target ref="id2"/>
+      <label kind="guard" x="-739" y="-51">cycle_step == C_SD</label>
+      <label kind="synchronisation" x="-739" y="-33">sd_write!</label>
+      <label kind="assignment" x="-739" y="-15">cycle_step = C_EVAL</label>
+      <nail x="-569" y="-33"/>
+      <nail x="-609" y="-33"/>
+      <nail x="-609" y="83"/>
+      <nail x="-569" y="83"/>
+    </transition>
+    <transition id="id212">
+      <source ref="id2"/>
+      <target ref="id2"/>
+      <label kind="guard" x="-884" y="-56">cycle_step == C_EVAL &amp;&amp; !critical() &amp;&amp; !(descent_detected &amp;&amp; gnss_available())</label>
+      <label kind="synchronisation" x="-884" y="-38">comm_tx!</label>
+      <label kind="assignment" x="-884" y="-20">comm_tx_power = (time_valid &amp;&amp; minute % 10 == 0 ? TX_POWER_HIGH : TX_POWER_LOW), cycle_step = C_START</label>
+      <nail x="-714" y="-38"/>
+      <nail x="-754" y="-38"/>
+      <nail x="-754" y="88"/>
+      <nail x="-714" y="88"/>
+    </transition>
+    <transition id="id213">
+      <source ref="id2"/>
+      <target ref="id2"/>
+      <label kind="guard" x="-1029" y="-61">cycle_step == C_EVAL &amp;&amp; !critical() &amp;&amp; !(descent_detected &amp;&amp; gnss_available())</label>
+      <label kind="assignment" x="-1029" y="-43">cycle_step = C_START</label>
+      <nail x="-859" y="-43"/>
+      <nail x="-899" y="-43"/>
+      <nail x="-899" y="93"/>
+      <nail x="-859" y="93"/>
+    </transition>
+    <transition id="id214">
+      <source ref="id3"/>
+      <target ref="id3"/>
+      <label kind="guard" x="-159" y="97">cycle_step == C_START</label>
+      <label kind="assignment" x="-159" y="115">sample_eps(), beacon_due = false, cycle_step = (critical() ? C_EVAL : C_GNSS)</label>
+      <nail x="11" y="115"/>
+      <nail x="-29" y="115"/>
+      <nail x="-29" y="191"/>
+      <nail x="11" y="191"/>
+    </transition>
+    <transition id="id215">
+      <source ref="id3"/>
+      <target ref="id3"/>
+      <label kind="guard" x="-304" y="92">cycle_step == C_GNSS</label>
+      <label kind="synchronisation" x="-304" y="110">gnss_data?</label>
+      <label kind="assignment" x="-304" y="128">sample_gnss(), cycle_step = C_TEMP</label>
+      <nail x="-134" y="110"/>
+      <nail x="-174" y="110"/>
+      <nail x="-174" y="196"/>
+      <nail x="-134" y="196"/>
+    </transition>
+    <transition id="id216">
+      <source ref="id3"/>
+      <target ref="id3"/>
+      <label kind="guard" x="-449" y="87">cycle_step == C_TEMP</label>
+      <label kind="synchronisation" x="-449" y="105">temperature_read!</label>
+      <label kind="assignment" x="-449" y="123">cycle_step = C_BARO</label>
+      <nail x="-279" y="105"/>
+      <nail x="-319" y="105"/>
+      <nail x="-319" y="201"/>
+      <nail x="-279" y="201"/>
+    </transition>
+    <transition id="id217">
+      <source ref="id3"/>
+      <target ref="id3"/>
+      <label kind="guard" x="-594" y="82">cycle_step == C_BARO</label>
+      <label kind="synchronisation" x="-594" y="100">barometer_read!</label>
+      <label kind="assignment" x="-594" y="118">cycle_step = C_SD</label>
+      <nail x="-424" y="100"/>
+      <nail x="-464" y="100"/>
+      <nail x="-464" y="206"/>
+      <nail x="-424" y="206"/>
+    </transition>
+    <transition id="id218">
+      <source ref="id3"/>
+      <target ref="id3"/>
+      <label kind="guard" x="-739" y="77">cycle_step == C_SD</label>
+      <label kind="synchronisation" x="-739" y="95">sd_write!</label>
+      <label kind="assignment" x="-739" y="113">cycle_step = C_EVAL</label>
+      <nail x="-569" y="95"/>
+      <nail x="-609" y="95"/>
+      <nail x="-609" y="211"/>
+      <nail x="-569" y="211"/>
+    </transition>
+    <transition id="id219">
+      <source ref="id3"/>
+      <target ref="id3"/>
+      <label kind="guard" x="-884" y="72">cycle_step == C_EVAL &amp;&amp; !critical() &amp;&amp; !(landing_detected &amp;&amp; gnss_available())</label>
+      <label kind="synchronisation" x="-884" y="90">comm_tx!</label>
+      <label kind="assignment" x="-884" y="108">comm_tx_power = TX_POWER_HIGH, cycle_step = C_START</label>
+      <nail x="-714" y="90"/>
+      <nail x="-754" y="90"/>
+      <nail x="-754" y="216"/>
+      <nail x="-714" y="216"/>
+    </transition>
+    <transition id="id220">
+      <source ref="id3"/>
+      <target ref="id3"/>
+      <label kind="guard" x="-1029" y="67">cycle_step == C_EVAL &amp;&amp; !critical() &amp;&amp; !(landing_detected &amp;&amp; gnss_available())</label>
+      <label kind="assignment" x="-1029" y="85">cycle_step = C_START</label>
+      <nail x="-859" y="85"/>
+      <nail x="-899" y="85"/>
+      <nail x="-899" y="221"/>
+      <nail x="-859" y="221"/>
+    </transition>
+    <transition id="id221">
+      <source ref="id4"/>
+      <target ref="id4"/>
+      <label kind="guard" x="-159" y="224">cycle_step == C_START</label>
+      <label kind="assignment" x="-159" y="242">sample_eps(), beacon_due = false, cycle_step = (critical() ? C_EVAL : C_GNSS)</label>
+      <nail x="11" y="242"/>
+      <nail x="-29" y="242"/>
+      <nail x="-29" y="318"/>
+      <nail x="11" y="318"/>
+    </transition>
+    <transition id="id222">
+      <source ref="id4"/>
+      <target ref="id4"/>
+      <label kind="guard" x="-304" y="219">cycle_step == C_GNSS</label>
+      <label kind="synchronisation" x="-304" y="237">gnss_data?</label>
+      <label kind="assignment" x="-304" y="255">sample_gnss(), cycle_step = C_TEMP</label>
+      <nail x="-134" y="237"/>
+      <nail x="-174" y="237"/>
+      <nail x="-174" y="323"/>
+      <nail x="-134" y="323"/>
+    </transition>
+    <transition id="id223">
+      <source ref="id4"/>
+      <target ref="id4"/>
+      <label kind="guard" x="-449" y="214">cycle_step == C_TEMP</label>
+      <label kind="synchronisation" x="-449" y="232">temperature_read!</label>
+      <label kind="assignment" x="-449" y="250">cycle_step = C_BARO</label>
+      <nail x="-279" y="232"/>
+      <nail x="-319" y="232"/>
+      <nail x="-319" y="328"/>
+      <nail x="-279" y="328"/>
+    </transition>
+    <transition id="id224">
+      <source ref="id4"/>
+      <target ref="id4"/>
+      <label kind="guard" x="-594" y="209">cycle_step == C_BARO</label>
+      <label kind="synchronisation" x="-594" y="227">barometer_read!</label>
+      <label kind="assignment" x="-594" y="245">cycle_step = C_EVAL</label>
+      <nail x="-424" y="227"/>
+      <nail x="-464" y="227"/>
+      <nail x="-464" y="333"/>
+      <nail x="-424" y="333"/>
+    </transition>
+    <transition id="id225">
+      <source ref="id4"/>
+      <target ref="id4"/>
+      <label kind="guard" x="-739" y="204">cycle_step == C_EVAL &amp;&amp; !critical() &amp;&amp; !(night_period()) &amp;&amp; time_valid &amp;&amp; !night_period()</label>
+      <label kind="synchronisation" x="-739" y="222">comm_tx!</label>
+      <label kind="assignment" x="-739" y="240">comm_tx_power = TX_POWER_HIGH, cycle_step = C_START</label>
+      <nail x="-569" y="222"/>
+      <nail x="-609" y="222"/>
+      <nail x="-609" y="338"/>
+      <nail x="-569" y="338"/>
+    </transition>
+    <transition id="id226">
+      <source ref="id4"/>
+      <target ref="id4"/>
+      <label kind="guard" x="-884" y="199">cycle_step == C_EVAL &amp;&amp; !critical() &amp;&amp; !(night_period())</label>
+      <label kind="assignment" x="-884" y="217">cycle_step = C_START</label>
+      <nail x="-714" y="217"/>
+      <nail x="-754" y="217"/>
+      <nail x="-754" y="343"/>
+      <nail x="-714" y="343"/>
+    </transition>
+    <transition id="id227">
+      <source ref="id7"/>
+      <target ref="id7"/>
+      <label kind="guard" x="-159" y="301">cycle_step == C_START</label>
+      <label kind="assignment" x="-159" y="319">sample_eps(), beacon_due = false, cycle_step = (critical() ? C_EVAL : C_GNSS)</label>
+      <nail x="11" y="319"/>
+      <nail x="-29" y="319"/>
+      <nail x="-29" y="395"/>
+      <nail x="11" y="395"/>
+    </transition>
+    <transition id="id228">
+      <source ref="id7"/>
+      <target ref="id7"/>
+      <label kind="guard" x="-304" y="296">cycle_step == C_GNSS</label>
+      <label kind="synchronisation" x="-304" y="314">gnss_data?</label>
+      <label kind="assignment" x="-304" y="332">sample_gnss(), cycle_step = C_TEMP</label>
+      <nail x="-134" y="314"/>
+      <nail x="-174" y="314"/>
+      <nail x="-174" y="400"/>
+      <nail x="-134" y="400"/>
+    </transition>
+    <transition id="id229">
+      <source ref="id7"/>
+      <target ref="id7"/>
+      <label kind="guard" x="-449" y="291">cycle_step == C_TEMP</label>
+      <label kind="synchronisation" x="-449" y="309">temperature_read!</label>
+      <label kind="assignment" x="-449" y="327">cycle_step = C_BARO</label>
+      <nail x="-279" y="309"/>
+      <nail x="-319" y="309"/>
+      <nail x="-319" y="405"/>
+      <nail x="-279" y="405"/>
+    </transition>
+    <transition id="id230">
+      <source ref="id7"/>
+      <target ref="id7"/>
+      <label kind="guard" x="-594" y="286">cycle_step == C_BARO</label>
+      <label kind="synchronisation" x="-594" y="304">barometer_read!</label>
+      <label kind="assignment" x="-594" y="322">cycle_step = C_SD</label>
+      <nail x="-424" y="304"/>
+      <nail x="-464" y="304"/>
+      <nail x="-464" y="410"/>
+      <nail x="-424" y="410"/>
+    </transition>
+    <transition id="id231">
+      <source ref="id7"/>
+      <target ref="id7"/>
+      <label kind="guard" x="-739" y="281">cycle_step == C_SD</label>
+      <label kind="synchronisation" x="-739" y="299">sd_write!</label>
+      <label kind="assignment" x="-739" y="317">cycle_step = C_EVAL</label>
+      <nail x="-569" y="299"/>
+      <nail x="-609" y="299"/>
+      <nail x="-609" y="415"/>
+      <nail x="-569" y="415"/>
+    </transition>
+    <transition id="id232">
+      <source ref="id7"/>
+      <target ref="id7"/>
+      <label kind="guard" x="-884" y="276">cycle_step == C_EVAL &amp;&amp; !critical() &amp;&amp; (!time_valid || night_period())</label>
+      <label kind="assignment" x="-884" y="294">cycle_step = C_START</label>
+      <nail x="-714" y="294"/>
+      <nail x="-754" y="294"/>
+      <nail x="-754" y="420"/>
+      <nail x="-714" y="420"/>
+    </transition>
+    <transition id="id233">
+      <source ref="id5"/>
+      <target ref="id5"/>
+      <label kind="guard" x="716" y="224">cycle_step == C_START</label>
+      <label kind="assignment" x="716" y="242">sample_eps(), beacon_due = false, cycle_step = C_GNSS</label>
+      <nail x="668" y="242"/>
+      <nail x="708" y="242"/>
+      <nail x="708" y="318"/>
+      <nail x="668" y="318"/>
+    </transition>
+    <transition id="id234">
+      <source ref="id5"/>
+      <target ref="id5"/>
+      <label kind="guard" x="861" y="219">cycle_step == C_GNSS</label>
+      <label kind="synchronisation" x="861" y="237">gnss_data?</label>
+      <label kind="assignment" x="861" y="255">sample_gnss(), recovery_ready = eps_valid, cycle_step = C_SAFE_CHOICE</label>
+      <nail x="813" y="237"/>
+      <nail x="853" y="237"/>
+      <nail x="853" y="323"/>
+      <nail x="813" y="323"/>
+    </transition>
+    <transition id="id235">
+      <source ref="id5"/>
+      <target ref="id5"/>
+      <label kind="select" x="1006" y="214">b : int[0,1]</label>
+      <label kind="guard" x="1006" y="232">cycle_step == C_SAFE_CHOICE</label>
+      <label kind="assignment" x="1006" y="250">beacon_due = (b == 1 &amp;&amp; safe_beacon_allowed()), cycle_step = beacon_due ? C_TEMP : C_EVAL</label>
+      <nail x="958" y="232"/>
+      <nail x="998" y="232"/>
+      <nail x="998" y="328"/>
+      <nail x="958" y="328"/>
+    </transition>
+    <transition id="id236">
+      <source ref="id5"/>
+      <target ref="id5"/>
+      <label kind="guard" x="1151" y="209">cycle_step == C_TEMP</label>
+      <label kind="synchronisation" x="1151" y="227">temperature_read!</label>
+      <label kind="assignment" x="1151" y="245">cycle_step = C_BARO</label>
+      <nail x="1103" y="227"/>
+      <nail x="1143" y="227"/>
+      <nail x="1143" y="333"/>
+      <nail x="1103" y="333"/>
+    </transition>
+    <transition id="id237">
+      <source ref="id5"/>
+      <target ref="id5"/>
+      <label kind="guard" x="1296" y="204">cycle_step == C_BARO</label>
+      <label kind="synchronisation" x="1296" y="222">barometer_read!</label>
+      <label kind="assignment" x="1296" y="240">cycle_step = C_EVAL</label>
+      <nail x="1248" y="222"/>
+      <nail x="1288" y="222"/>
+      <nail x="1288" y="338"/>
+      <nail x="1248" y="338"/>
+    </transition>
+    <transition id="id238">
+      <source ref="id5"/>
+      <target ref="id5"/>
+      <label kind="guard" x="1441" y="199">cycle_step == C_EVAL &amp;&amp; !recovery_allowed() &amp;&amp; beacon_due &amp;&amp; safe_beacon_allowed()</label>
+      <label kind="synchronisation" x="1441" y="217">comm_tx!</label>
+      <label kind="assignment" x="1441" y="235">comm_tx_power = TX_POWER_LOW, cycle_step = C_START, beacon_due = false</label>
+      <nail x="1393" y="217"/>
+      <nail x="1433" y="217"/>
+      <nail x="1433" y="343"/>
+      <nail x="1393" y="343"/>
+    </transition>
+    <transition id="id239">
+      <source ref="id5"/>
+      <target ref="id5"/>
+      <label kind="guard" x="1586" y="194">cycle_step == C_EVAL &amp;&amp; !recovery_allowed() &amp;&amp; (!beacon_due || !safe_beacon_allowed())</label>
+      <label kind="assignment" x="1586" y="212">cycle_step = C_START, beacon_due = false</label>
+      <nail x="1538" y="212"/>
+      <nail x="1578" y="212"/>
+      <nail x="1578" y="348"/>
+      <nail x="1538" y="348"/>
+    </transition>
+    <transition id="id240">
+      <source ref="id6"/>
+      <target ref="id6"/>
+      <label kind="guard" x="-532" y="-166">cycle_step == C_START</label>
+      <label kind="assignment" x="-532" y="-148">sample_eps(), beacon_due = false, cycle_step = (critical() ? C_EVAL : C_GNSS)</label>
+      <nail x="-362" y="-148"/>
+      <nail x="-402" y="-148"/>
+      <nail x="-402" y="-72"/>
+      <nail x="-362" y="-72"/>
+    </transition>
+    <transition id="id241">
+      <source ref="id6"/>
+      <target ref="id6"/>
+      <label kind="guard" x="-677" y="-171">cycle_step == C_GNSS</label>
+      <label kind="synchronisation" x="-677" y="-153">gnss_data?</label>
+      <label kind="assignment" x="-677" y="-135">sample_gnss(), cycle_step = C_EVAL</label>
+      <nail x="-507" y="-153"/>
+      <nail x="-547" y="-153"/>
+      <nail x="-547" y="-67"/>
+      <nail x="-507" y="-67"/>
+    </transition>
+    <transition id="id242">
+      <source ref="id6"/>
+      <target ref="id6"/>
+      <label kind="guard" x="-822" y="-176">cycle_step == C_EVAL &amp;&amp; !critical() &amp;&amp; !phase_allowed(P_PRELAUNCH) &amp;&amp; !phase_allowed(P_CLIMB) &amp;&amp; !phase_allowed(P_DESCENT) &amp;&amp; !phase_allowed(P_LANDED)</label>
+      <label kind="assignment" x="-822" y="-158">cycle_step = C_START</label>
+      <nail x="-652" y="-158"/>
+      <nail x="-692" y="-158"/>
+      <nail x="-692" y="-62"/>
+      <nail x="-652" y="-62"/>
+    </transition>
+  </template>
+  <template>
+    <name x="5" y="5">EPS</name>
+    <location id="id101" x="0" y="0">
+      <name x="14" y="14">AVAILABLE</name>
+    </location>
+    <init ref="id101"/>
+    <transition id="id102">
+      <source ref="id101"/>
+      <target ref="id101"/>
+      <label kind="select" x="-230" y="-190">level : int[0,2]</label>
+      <label kind="assignment" x="-230" y="-170">eps_vbat_adc = (level == 0 ? 380 : level == 1 ? 395 : 410),
+eps_vpv_adc = env_solar_available ? 500 : 0</label>
+      <nail x="-90" y="-70"/>
+      <nail x="-90" y="-145"/>
+      <nail x="90" y="-145"/>
+      <nail x="90" y="-70"/>
+    </transition>
+  </template>
+  <template>
+    <name x="5" y="5">GNSS</name>
+    <location id="id103" x="0" y="0">
+      <name x="14" y="14">INVALID</name>
+    </location>
+    <location id="id104" x="300" y="0">
+      <name x="314" y="14">VALID</name>
+    </location>
+    <init ref="id103"/>
+    <transition id="id105">
+      <source ref="id103"/>
+      <target ref="id104"/>
+      <label kind="select" x="75" y="-115">utc_ok : int[0,1]</label>
+      <label kind="synchronisation" x="75" y="-97">gnss_data!</label>
+      <label kind="assignment" x="75" y="-79">publish_gnss(true, utc_ok == 1)</label>
+      <nail x="150" y="-65"/>
+    </transition>
+    <transition id="id106">
+      <source ref="id104"/>
+      <target ref="id103"/>
+      <label kind="select" x="75" y="75">utc_ok : int[0,1]</label>
+      <label kind="synchronisation" x="75" y="93">gnss_data!</label>
+      <label kind="assignment" x="75" y="111">publish_gnss(false, utc_ok == 1)</label>
+      <nail x="150" y="65"/>
+    </transition>
+    <transition id="id243">
+      <source ref="id103"/>
+      <target ref="id103"/>
+      <label kind="select" x="-90" y="175">utc_ok : int[0,1]</label>
+      <label kind="synchronisation" x="-90" y="193">gnss_data!</label>
+      <label kind="assignment" x="-90" y="211">publish_gnss(false, utc_ok == 1)</label>
+      <nail x="-60" y="70"/>
+      <nail x="-60" y="170"/>
+      <nail x="60" y="170"/>
+      <nail x="60" y="70"/>
+    </transition>
+    <transition id="id244">
+      <source ref="id104"/>
+      <target ref="id104"/>
+      <label kind="select" x="210" y="175">utc_ok : int[0,1]</label>
+      <label kind="synchronisation" x="210" y="193">gnss_data!</label>
+      <label kind="assignment" x="210" y="211">publish_gnss(true, utc_ok == 1)</label>
+      <nail x="240" y="70"/>
+      <nail x="240" y="170"/>
+      <nail x="360" y="170"/>
+      <nail x="360" y="70"/>
+    </transition>
+  </template>
+  <template>
+    <name x="5" y="5">COMM</name>
+    <location id="id107" x="0" y="0">
+      <name x="14" y="14">AVAILABLE</name>
+    </location>
+    <init ref="id107"/>
+    <transition id="id108">
+      <source ref="id107"/>
+      <target ref="id107"/>
+      <label kind="synchronisation" x="-80" y="-185">comm_tx?</label>
+      <label kind="assignment" x="-80" y="-165">tx_seen = true</label>
+      <nail x="-90" y="-70"/>
+      <nail x="-90" y="-145"/>
+      <nail x="90" y="-145"/>
+      <nail x="90" y="-70"/>
+    </transition>
+    <transition id="id109">
+      <source ref="id107"/>
+      <target ref="id107"/>
+      <label kind="guard" x="-80" y="150">false</label>
+      <label kind="synchronisation" x="-80" y="170">comm_rx!</label>
+      <nail x="90" y="70"/>
+      <nail x="90" y="145"/>
+      <nail x="-90" y="145"/>
+      <nail x="-90" y="70"/>
+    </transition>
+  </template>
+  <template>
+    <name x="5" y="5">SENSORS</name>
+    <location id="id110" x="0" y="0">
+      <name x="14" y="14">AVAILABLE</name>
+    </location>
+    <init ref="id110"/>
+    <transition id="id111">
+      <source ref="id110"/>
+      <target ref="id110"/>
+      <label kind="synchronisation" x="-120" y="-210">temperature_read?</label>
+      <label kind="assignment" x="-120" y="-190">temp1_dC = 200, temp2_dC = 210, temp3_dC = 190,
+temp1_valid = true, temp2_valid = true, temp3_valid = true</label>
+      <nail x="-90" y="-70"/>
+      <nail x="-90" y="-145"/>
+      <nail x="90" y="-145"/>
+      <nail x="90" y="-70"/>
+    </transition>
+    <transition id="id112">
+      <source ref="id110"/>
+      <target ref="id110"/>
+      <label kind="synchronisation" x="-120" y="150">barometer_read?</label>
+      <label kind="assignment" x="-120" y="170">temp_bmp_dC = 200, pressure_pa = 95000,
+baro_altitude_m = env_altitude_m, barometer_valid = true</label>
+      <nail x="90" y="70"/>
+      <nail x="90" y="145"/>
+      <nail x="-90" y="145"/>
+      <nail x="-90" y="70"/>
+    </transition>
+  </template>
+  <template>
+    <name x="5" y="5">SDCARD</name>
+    <location id="id113" x="0" y="0">
+      <name x="14" y="14">UNAVAILABLE</name>
+    </location>
+    <location id="id114" x="300" y="0">
+      <name x="314" y="14">AVAILABLE</name>
+    </location>
+    <init ref="id113"/>
+    <transition id="id115">
+      <source ref="id113"/>
+      <target ref="id114"/>
+      <label kind="synchronisation" x="70" y="-105">sd_init?</label>
+      <label kind="assignment" x="70" y="-85">sd_available = true, sd_write_ok = false</label>
+      <nail x="150" y="-65"/>
+    </transition>
+    <transition id="id116">
+      <source ref="id114"/>
+      <target ref="id113"/>
+      <label kind="synchronisation" x="70" y="70">sd_write?</label>
+      <label kind="assignment" x="70" y="90">sd_available = false, sd_write_ok = false</label>
+      <nail x="150" y="65"/>
+    </transition>
+    <transition id="id117">
+      <source ref="id114"/>
+      <target ref="id114"/>
+      <label kind="synchronisation" x="380" y="-110">sd_write?</label>
+      <label kind="assignment" x="380" y="-90">sd_write_ok = true</label>
+      <nail x="375" y="-70"/>
+      <nail x="450" y="-70"/>
+      <nail x="450" y="70"/>
+      <nail x="375" y="70"/>
+    </transition>
+    <transition id="id245">
+      <source ref="id113"/>
+      <target ref="id113"/>
+      <label kind="synchronisation" x="-250" y="-130">sd_init?</label>
+      <label kind="assignment" x="-250" y="-112">sd_available = false, sd_write_ok = false</label>
+      <nail x="-70" y="-60"/>
+      <nail x="-150" y="-100"/>
+      <nail x="-210" y="-60"/>
+      <nail x="-210" y="0"/>
+    </transition>
+    <transition id="id246">
+      <source ref="id113"/>
+      <target ref="id113"/>
+      <label kind="synchronisation" x="-250" y="130">sd_write?</label>
+      <label kind="assignment" x="-250" y="148">sd_available = false, sd_write_ok = false</label>
+      <nail x="-70" y="60"/>
+      <nail x="-150" y="100"/>
+      <nail x="-210" y="60"/>
+      <nail x="-210" y="0"/>
+    </transition>
+  </template>
+  <template>
+    <name x="5" y="5">ENVIRONMENT</name>
+    <location id="id94" x="0" y="0">
+      <name x="12" y="12">GROUND</name>
+    </location>
+    <location id="id95" x="0" y="140">
+      <name x="12" y="152">ASCENDING</name>
+    </location>
+    <location id="id96" x="0" y="280">
+      <name x="12" y="292">DESCENDING</name>
+    </location>
+    <location id="id97" x="0" y="420">
+      <name x="12" y="432">LANDED</name>
+    </location>
+    <init ref="id94"/>
+    <transition id="id98">
+      <source ref="id94"/>
+      <target ref="id95"/>
+      <label kind="assignment" x="20" y="55">env_phase = P_CLIMB, env_altitude_m = 1500, env_speed_cms = 300, env_vertical_speed_cms = 500</label>
+    </transition>
+    <transition id="id99">
+      <source ref="id95"/>
+      <target ref="id96"/>
+      <label kind="assignment" x="20" y="195">env_phase = P_DESCENT, env_altitude_m = 1000, env_speed_cms = 300, env_vertical_speed_cms = -500</label>
+    </transition>
+    <transition id="id100">
+      <source ref="id96"/>
+      <target ref="id97"/>
+      <label kind="assignment" x="20" y="335">env_phase = P_LANDED, env_altitude_m = 600, env_speed_cms = 0, env_vertical_speed_cms = 0</label>
+    </transition>
+    <transition id="id247">
+      <source ref="id94"/>
+      <target ref="id94"/>
+      <label kind="select" x="-350" y="-50">n : int[0,1], m : int[0,1]</label>
+      <label kind="assignment" x="-350" y="-32">env_hour = (n == 0 ? 12 : 22), env_minute = m, env_solar_available = (n == 0)</label>
+      <nail x="-65" y="-30"/>
+      <nail x="-160" y="-30"/>
+      <nail x="-160" y="30"/>
+      <nail x="-65" y="30"/>
+    </transition>
+    <transition id="id248">
+      <source ref="id95"/>
+      <target ref="id95"/>
+      <label kind="select" x="-350" y="90">n : int[0,1], m : int[0,1]</label>
+      <label kind="assignment" x="-350" y="108">env_hour = (n == 0 ? 12 : 22), env_minute = m, env_solar_available = (n == 0)</label>
+      <nail x="-65" y="110"/>
+      <nail x="-160" y="110"/>
+      <nail x="-160" y="170"/>
+      <nail x="-65" y="170"/>
+    </transition>
+    <transition id="id249">
+      <source ref="id96"/>
+      <target ref="id96"/>
+      <label kind="select" x="-350" y="230">n : int[0,1], m : int[0,1]</label>
+      <label kind="assignment" x="-350" y="248">env_hour = (n == 0 ? 12 : 22), env_minute = m, env_solar_available = (n == 0)</label>
+      <nail x="-65" y="250"/>
+      <nail x="-160" y="250"/>
+      <nail x="-160" y="310"/>
+      <nail x="-65" y="310"/>
+    </transition>
+    <transition id="id250">
+      <source ref="id97"/>
+      <target ref="id97"/>
+      <label kind="select" x="-350" y="370">n : int[0,1], m : int[0,1]</label>
+      <label kind="assignment" x="-350" y="388">env_hour = (n == 0 ? 12 : 22), env_minute = m, env_solar_available = (n == 0)</label>
+      <nail x="-65" y="390"/>
+      <nail x="-160" y="390"/>
+      <nail x="-160" y="450"/>
+      <nail x="-65" y="450"/>
+    </transition>
+  </template>
+  <system>system OBDH, EPS, GNSS, COMM, SENSORS, SDCARD, ENVIRONMENT;</system>
+  <queries>
+    <query>
+      <formula/>
+      <comment/>
+    </query>
+  </queries>
+</nta>

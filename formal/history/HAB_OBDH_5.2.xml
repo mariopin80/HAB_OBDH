@@ -1,0 +1,586 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<!DOCTYPE nta PUBLIC "-//Uppaal Team//DTD Flat System 1.6//EN" "http://www.it.uu.se/research/group/darts/uppaal/flat-1_6.dtd">
+<nta>
+  <declaration>/******** SYSTEM CONSTANTS ********/
+
+const int VBAT_MIN = 390;
+const int VBAT_RECOVERY = 401;
+const int MIN_SATELLITES = 4;
+
+const int NIGHT_START = 21;
+const int NIGHT_END = 11;
+
+const int SLEEP_NORMAL = 4;
+const int SLEEP_LANDED = 8;
+
+const int TX_CLIMB_LOW = 60;
+const int TX_CLIMB_HIGH = 600;
+const int TX_DESCENT = 30;
+const int TX_LANDED = 300;
+const int TX_SAFE = 600;
+
+/******** MISSION PHASE IDENTIFIERS ********/
+
+const int P_UNKNOWN = 0;
+const int P_PRELAUNCH = 1;
+const int P_CLIMB = 2;
+const int P_DESCENT = 3;
+const int P_LANDED = 4;
+
+/******** EPS DATA ********/
+
+int[0,1023] vbat = 0;
+bool eps_valid = false;
+
+/******** GNSS DATA ********/
+
+int[0,99] satellites = 0;
+int[0,23] hour = 0;
+bool gnss_valid = false;
+bool time_valid = false;
+
+/******** SYSTEM STATUS ********/
+
+bool init_done = false;
+bool new_mission = false;
+bool critical_fault = false;
+bool recovery_ready = false;
+
+/******** MISSION EVENTS ********/
+
+bool launch_detected = false;
+bool descent_detected = false;
+bool landing_detected = false;
+
+/******** MISSION CONTEXT ********/
+
+int[0,4] last_phase = P_UNKNOWN;
+int[0,4] detected_phase = P_UNKNOWN;
+
+/******** AUXILIARY FUNCTIONS ********/
+
+bool critical()
+{
+    return !eps_valid ||
+           vbat &lt;= VBAT_MIN ||
+           critical_fault;
+}
+
+bool energy_recovered()
+{
+    return eps_valid &amp;&amp;
+           vbat &gt; VBAT_RECOVERY;
+}
+
+bool night_period()
+{
+    return time_valid &amp;&amp;
+           (hour &gt;= NIGHT_START ||
+            hour &lt; NIGHT_END);
+}
+
+bool gnss_available()
+{
+    return gnss_valid &amp;&amp;
+           satellites &gt;= MIN_SATELLITES;
+}
+
+bool recovery_allowed()
+{
+    return energy_recovered() &amp;&amp;
+           !critical_fault &amp;&amp;
+           recovery_ready &amp;&amp;
+           !(last_phase == P_LANDED &amp;&amp;
+             night_period());
+}
+
+bool phase_allowed(int phase)
+{
+    return !critical() &amp;&amp;
+           detected_phase == phase &amp;&amp;
+           phase &gt;= last_phase;
+}
+</declaration>
+  <template>
+    <name x="5" y="5">OBDH</name>
+    <location id="id0" x="76" y="-238">
+      <name x="85" y="-229">INITIALIZATION</name>
+    </location>
+    <location id="id1" x="76" y="-110">
+      <name x="85" y="-102">PRELAUNCH</name>
+    </location>
+    <location id="id2" x="76" y="25">
+      <name x="85" y="34">CLIMB</name>
+    </location>
+    <location id="id3" x="76" y="153">
+      <name x="85" y="161">DESCENT</name>
+    </location>
+    <location id="id4" x="76" y="280">
+      <name x="85" y="289">LANDED</name>
+    </location>
+    <location id="id5" x="603" y="280">
+      <name x="595" y="297">SAFE</name>
+    </location>
+    <location id="id6" x="-297" y="-110">
+      <name x="-331" y="-144">RECOVERY</name>
+    </location>
+    <location id="id7" x="76" y="357">
+      <name x="85" y="365">NIGHT</name>
+    </location>
+    <init ref="id0"/>
+    <transition id="id8">
+      <source ref="id7"/>
+      <target ref="id5"/>
+      <label kind="guard" x="310" y="333">critical() || !night_period()</label>
+      <nail x="561" y="357"/>
+    </transition>
+    <transition id="id9">
+      <source ref="id4"/>
+      <target ref="id7"/>
+      <label kind="guard" x="90" y="320">!critical() &amp;&amp; night_period()</label>
+    </transition>
+    <transition id="id10">
+      <source ref="id0"/>
+      <target ref="id1"/>
+      <label kind="guard" x="90" y="-200">init_done &amp;&amp; new_mission &amp;&amp;
+last_phase == P_UNKNOWN &amp;&amp; !critical()</label>
+      <label kind="assignment" x="90" y="-165">last_phase = P_PRELAUNCH,
+new_mission = false</label>
+    </transition>
+    <transition id="id11">
+      <source ref="id1"/>
+      <target ref="id2"/>
+      <label kind="guard" x="90" y="-76">!critical() &amp;&amp; gnss_available() &amp;&amp;
+launch_detected</label>
+      <label kind="assignment" x="90" y="-42">last_phase = P_CLIMB</label>
+    </transition>
+    <transition id="id12">
+      <source ref="id2"/>
+      <target ref="id3"/>
+      <label kind="guard" x="90" y="60">!critical() &amp;&amp; gnss_available() &amp;&amp;
+descent_detected</label>
+      <label kind="assignment" x="90" y="94">last_phase = P_DESCENT</label>
+    </transition>
+    <transition id="id13">
+      <source ref="id3"/>
+      <target ref="id4"/>
+      <label kind="guard" x="90" y="187">!critical() &amp;&amp; gnss_available() &amp;&amp;
+landing_detected</label>
+      <label kind="assignment" x="90" y="222">last_phase = P_LANDED</label>
+    </transition>
+    <transition id="id14">
+      <source ref="id0"/>
+      <target ref="id5"/>
+      <label kind="guard" x="240" y="-280">init_done &amp;&amp; (critical() || !new_mission ||
+last_phase != P_UNKNOWN)</label>
+      <nail x="578" y="-238"/>
+    </transition>
+    <transition id="id15">
+      <source ref="id1"/>
+      <target ref="id5"/>
+      <label kind="guard" x="425" y="-134">critical()</label>
+      <nail x="561" y="-110"/>
+    </transition>
+    <transition id="id16">
+      <source ref="id2"/>
+      <target ref="id5"/>
+      <label kind="guard" x="425" y="1">critical()</label>
+      <nail x="552" y="25"/>
+    </transition>
+    <transition id="id17">
+      <source ref="id3"/>
+      <target ref="id5"/>
+      <label kind="guard" x="425" y="129">critical()</label>
+      <nail x="561" y="153"/>
+    </transition>
+    <transition id="id18">
+      <source ref="id4"/>
+      <target ref="id5"/>
+      <label kind="guard" x="425" y="256">critical()</label>
+    </transition>
+    <transition id="id19">
+      <source ref="id5"/>
+      <target ref="id6"/>
+      <label kind="guard" x="-150" y="415">recovery_allowed()</label>
+      <label kind="assignment" x="100" y="415">detected_phase = P_UNKNOWN</label>
+      <nail x="586" y="408"/>
+      <nail x="-297" y="408"/>
+    </transition>
+    <transition id="id20">
+      <source ref="id6"/>
+      <target ref="id1"/>
+      <label kind="guard" x="-180" y="-155">phase_allowed(P_PRELAUNCH)</label>
+      <label kind="assignment" x="-180" y="-104">last_phase = P_PRELAUNCH</label>
+    </transition>
+    <transition id="id21">
+      <source ref="id6"/>
+      <target ref="id2"/>
+      <label kind="guard" x="-180" y="-19">phase_allowed(P_CLIMB)</label>
+      <label kind="assignment" x="-180" y="31">last_phase = P_CLIMB</label>
+      <nail x="-263" y="25"/>
+    </transition>
+    <transition id="id22">
+      <source ref="id6"/>
+      <target ref="id3"/>
+      <label kind="guard" x="-180" y="109">phase_allowed(P_DESCENT)</label>
+      <label kind="assignment" x="-180" y="159">last_phase = P_DESCENT</label>
+      <nail x="-246" y="153"/>
+    </transition>
+    <transition id="id23">
+      <source ref="id6"/>
+      <target ref="id4"/>
+      <label kind="guard" x="-180" y="236">phase_allowed(P_LANDED)</label>
+      <label kind="assignment" x="-180" y="286">last_phase = P_LANDED</label>
+      <nail x="-246" y="280"/>
+    </transition>
+    <transition id="id24">
+      <source ref="id6"/>
+      <target ref="id5"/>
+      <label kind="guard" x="-150" y="367">critical()</label>
+      <nail x="-280" y="391"/>
+      <nail x="569" y="391"/>
+    </transition>
+  </template>
+  <template>
+    <name x="5" y="5">EPS</name>
+    <location id="id25" x="0" y="0">
+      <name x="12" y="12">NOMINAL</name>
+    </location>
+    <location id="id26" x="300" y="0">
+      <name x="312" y="12">CRITICAL</name>
+    </location>
+    <location id="id27" x="150" y="180">
+      <name x="162" y="192">RECOVERING</name>
+    </location>
+    <init ref="id25"/>
+    <transition id="id28">
+      <source ref="id25"/>
+      <target ref="id26"/>
+    </transition>
+    <transition id="id29">
+      <source ref="id26"/>
+      <target ref="id27"/>
+      <nail x="300" y="180"/>
+    </transition>
+    <transition id="id30">
+      <source ref="id27"/>
+      <target ref="id25"/>
+      <nail x="0" y="180"/>
+    </transition>
+    <transition id="id31">
+      <source ref="id27"/>
+      <target ref="id26"/>
+      <nail x="240" y="110"/>
+    </transition>
+  </template>
+  <template>
+    <name x="5" y="5">GNSS</name>
+    <location id="id32" x="0" y="0">
+      <name x="12" y="12">ACQUIRING</name>
+    </location>
+    <location id="id33" x="260" y="0">
+      <name x="272" y="12">FIX</name>
+    </location>
+    <location id="id34" x="520" y="0">
+      <name x="532" y="12">SIGNAL_LOST</name>
+    </location>
+    <location id="id35" x="260" y="200">
+      <name x="272" y="212">FAULT</name>
+    </location>
+    <init ref="id32"/>
+    <transition id="id36">
+      <source ref="id32"/>
+      <target ref="id33"/>
+    </transition>
+    <transition id="id37">
+      <source ref="id33"/>
+      <target ref="id34"/>
+    </transition>
+    <transition id="id38">
+      <source ref="id34"/>
+      <target ref="id32"/>
+      <nail x="520" y="-120"/>
+      <nail x="0" y="-120"/>
+    </transition>
+    <transition id="id39">
+      <source ref="id32"/>
+      <target ref="id35"/>
+      <nail x="0" y="200"/>
+    </transition>
+    <transition id="id40">
+      <source ref="id33"/>
+      <target ref="id35"/>
+    </transition>
+    <transition id="id41">
+      <source ref="id35"/>
+      <target ref="id32"/>
+      <nail x="100" y="120"/>
+    </transition>
+  </template>
+  <template>
+    <name x="5" y="5">COMM</name>
+    <location id="id42" x="0" y="0">
+      <name x="12" y="12">INITIALIZATION</name>
+    </location>
+    <location id="id43" x="300" y="0">
+      <name x="312" y="12">STANDBY</name>
+    </location>
+    <location id="id44" x="120" y="180">
+      <name x="132" y="192">TX_LOW</name>
+    </location>
+    <location id="id45" x="480" y="180">
+      <name x="492" y="192">TX_HIGH</name>
+    </location>
+    <location id="id46" x="300" y="350">
+      <name x="312" y="362">FAULT</name>
+    </location>
+    <init ref="id42"/>
+    <transition id="id47">
+      <source ref="id42"/>
+      <target ref="id43"/>
+    </transition>
+    <transition id="id48">
+      <source ref="id43"/>
+      <target ref="id44"/>
+      <nail x="120" y="55"/>
+    </transition>
+    <transition id="id49">
+      <source ref="id43"/>
+      <target ref="id45"/>
+      <nail x="480" y="55"/>
+    </transition>
+    <transition id="id50">
+      <source ref="id44"/>
+      <target ref="id43"/>
+      <nail x="225" y="115"/>
+    </transition>
+    <transition id="id51">
+      <source ref="id45"/>
+      <target ref="id43"/>
+      <nail x="375" y="115"/>
+    </transition>
+    <transition id="id52">
+      <source ref="id44"/>
+      <target ref="id46"/>
+      <nail x="120" y="350"/>
+    </transition>
+    <transition id="id53">
+      <source ref="id45"/>
+      <target ref="id46"/>
+      <nail x="480" y="350"/>
+    </transition>
+    <transition id="id54">
+      <source ref="id46"/>
+      <target ref="id42"/>
+      <nail x="-130" y="350"/>
+      <nail x="-130" y="0"/>
+    </transition>
+  </template>
+  <template>
+    <name x="5" y="5">TEMPERATURE</name>
+    <location id="id55" x="0" y="0">
+      <name x="12" y="12">INITIALIZATION</name>
+    </location>
+    <location id="id56" x="240" y="0">
+      <name x="252" y="12">IDLE</name>
+    </location>
+    <location id="id57" x="480" y="0">
+      <name x="492" y="12">ACQUIRING</name>
+    </location>
+    <location id="id58" x="480" y="180">
+      <name x="492" y="192">DATA_READY</name>
+    </location>
+    <location id="id59" x="0" y="180">
+      <name x="12" y="192">FAULT</name>
+    </location>
+    <init ref="id55"/>
+    <transition id="id60">
+      <source ref="id55"/>
+      <target ref="id56"/>
+    </transition>
+    <transition id="id61">
+      <source ref="id56"/>
+      <target ref="id57"/>
+    </transition>
+    <transition id="id62">
+      <source ref="id57"/>
+      <target ref="id58"/>
+    </transition>
+    <transition id="id63">
+      <source ref="id58"/>
+      <target ref="id56"/>
+      <nail x="240" y="180"/>
+    </transition>
+    <transition id="id64">
+      <source ref="id57"/>
+      <target ref="id59"/>
+      <nail x="600" y="0"/>
+      <nail x="600" y="300"/>
+      <nail x="0" y="300"/>
+    </transition>
+    <transition id="id65">
+      <source ref="id59"/>
+      <target ref="id55"/>
+    </transition>
+  </template>
+  <template>
+    <name x="5" y="5">BAROMETER</name>
+    <location id="id66" x="0" y="0">
+      <name x="12" y="12">INITIALIZATION</name>
+    </location>
+    <location id="id67" x="240" y="0">
+      <name x="252" y="12">IDLE</name>
+    </location>
+    <location id="id68" x="480" y="0">
+      <name x="492" y="12">ACQUIRING</name>
+    </location>
+    <location id="id69" x="480" y="180">
+      <name x="492" y="192">DATA_READY</name>
+    </location>
+    <location id="id70" x="0" y="180">
+      <name x="12" y="192">FAULT</name>
+    </location>
+    <init ref="id66"/>
+    <transition id="id71">
+      <source ref="id66"/>
+      <target ref="id67"/>
+    </transition>
+    <transition id="id72">
+      <source ref="id67"/>
+      <target ref="id68"/>
+    </transition>
+    <transition id="id73">
+      <source ref="id68"/>
+      <target ref="id69"/>
+    </transition>
+    <transition id="id74">
+      <source ref="id69"/>
+      <target ref="id67"/>
+      <nail x="240" y="180"/>
+    </transition>
+    <transition id="id75">
+      <source ref="id68"/>
+      <target ref="id70"/>
+      <nail x="600" y="0"/>
+      <nail x="600" y="300"/>
+      <nail x="0" y="300"/>
+    </transition>
+    <transition id="id76">
+      <source ref="id70"/>
+      <target ref="id66"/>
+    </transition>
+  </template>
+  <template>
+    <name x="5" y="5">SDCARD</name>
+    <location id="id77" x="0" y="0">
+      <name x="12" y="12">INITIALIZATION</name>
+    </location>
+    <location id="id78" x="280" y="0">
+      <name x="292" y="12">READY</name>
+    </location>
+    <location id="id79" x="540" y="0">
+      <name x="552" y="12">WRITING</name>
+    </location>
+    <location id="id80" x="280" y="220">
+      <name x="292" y="232">FAULT</name>
+    </location>
+    <init ref="id77"/>
+    <transition id="id81">
+      <source ref="id77"/>
+      <target ref="id78"/>
+    </transition>
+    <transition id="id82">
+      <source ref="id77"/>
+      <target ref="id80"/>
+      <nail x="0" y="220"/>
+    </transition>
+    <transition id="id83">
+      <source ref="id78"/>
+      <target ref="id79"/>
+      <nail x="410" y="-65"/>
+    </transition>
+    <transition id="id84">
+      <source ref="id79"/>
+      <target ref="id78"/>
+      <nail x="410" y="65"/>
+    </transition>
+    <transition id="id85">
+      <source ref="id79"/>
+      <target ref="id80"/>
+      <nail x="540" y="220"/>
+    </transition>
+    <transition id="id86">
+      <source ref="id80"/>
+      <target ref="id77"/>
+      <nail x="125" y="120"/>
+    </transition>
+  </template>
+  <template>
+    <name x="5" y="5">WATCHDOG</name>
+    <location id="id87" x="0" y="0">
+      <name x="12" y="12">MONITORING</name>
+    </location>
+    <location id="id88" x="280" y="0">
+      <name x="292" y="12">TIMEOUT</name>
+    </location>
+    <location id="id89" x="280" y="180">
+      <name x="292" y="192">RESET</name>
+    </location>
+    <init ref="id87"/>
+    <transition id="id90">
+      <source ref="id87"/>
+      <target ref="id87"/>
+      <nail x="-120" y="-75"/>
+      <nail x="0" y="-120"/>
+      <nail x="100" y="-75"/>
+    </transition>
+    <transition id="id91">
+      <source ref="id87"/>
+      <target ref="id88"/>
+    </transition>
+    <transition id="id92">
+      <source ref="id88"/>
+      <target ref="id89"/>
+    </transition>
+    <transition id="id93">
+      <source ref="id89"/>
+      <target ref="id87"/>
+      <nail x="0" y="180"/>
+    </transition>
+  </template>
+  <template>
+    <name x="5" y="5">ENVIRONMENT</name>
+    <location id="id94" x="0" y="0">
+      <name x="12" y="12">PRELAUNCH</name>
+    </location>
+    <location id="id95" x="0" y="140">
+      <name x="12" y="152">CLIMB</name>
+    </location>
+    <location id="id96" x="0" y="280">
+      <name x="12" y="292">DESCENT</name>
+    </location>
+    <location id="id97" x="0" y="420">
+      <name x="12" y="432">LANDED</name>
+    </location>
+    <init ref="id94"/>
+    <transition id="id98">
+      <source ref="id94"/>
+      <target ref="id95"/>
+    </transition>
+    <transition id="id99">
+      <source ref="id95"/>
+      <target ref="id96"/>
+    </transition>
+    <transition id="id100">
+      <source ref="id96"/>
+      <target ref="id97"/>
+    </transition>
+  </template>
+  <system>system OBDH, EPS, GNSS, COMM, TEMPERATURE, BAROMETER, SDCARD, WATCHDOG, ENVIRONMENT;</system>
+  <queries>
+    <query>
+      <formula/>
+      <comment/>
+    </query>
+  </queries>
+</nta>

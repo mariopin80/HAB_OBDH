@@ -1,0 +1,394 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE nta PUBLIC "-//Uppaal Team//DTD Flat System 1.1//EN" "http://www.it.uu.se/research/group/darts/uppaal/flat-1_1.dtd">
+<nta>
+  <declaration>// HAB_OBDH v4.0 - abstract timed automaton. Time unit: seconds.
+// Battery ADC equivalence classes: 0 &lt;=390; 1 =391..401; 2 &gt;401.
+// Inputs selected nondeterministically at acquisition boundaries.
+// gnss_ok: Sats &gt;= 4; falling: exact firmware descent predicate;
+// stable: Altitude &lt; 3000 &amp;&amp; abs(Altitude - ultima_altitude_conhecida) &lt; 5.
+// night: Hour &gt;= 21 || Hour &lt; 11.
+// tx_due: minute changed OR firmware millis() timeout (90s CLIMB / 30s DESCENT).
+// minute10: current GNSS minute divisible by 10.
+// Sensor filtering, reference altitude, GNSS data and millis() abstracted.
+const int LOW = 0;
+const int MID = 1;
+const int HIGH = 2;
+const int TX_NONE = 0;
+const int TX_LOW = 1;
+const int TX_HIGH = 2;
+typedef int[0,2] battery_t;
+battery_t battery = LOW;
+bool gnss_ok = false;
+bool falling = false;
+bool stable = false;
+bool night = true;
+bool tx_due = false;
+bool minute10 = false;
+</declaration>
+  <template>
+    <name x="0" y="0">HAB</name>
+    <declaration>clock x;
+int[0,255] landing_count = 0; // static uint8_t in DESCENT; preserved across modes
+int[0,30] land_cycles = 0;
+int[0,150] safe_cycles = 0;
+int[0,2] tx = TX_NONE; // last cycle transmission, not a cumulative counter
+bool log_sd = false; // last cycle writes SD (not SD success)
+</declaration>
+    <location id="id0" x="0" y="0">
+      <name x="-35" y="-36">STARTUP</name>
+      <label kind="invariant" x="-30" y="16">x &lt;= 6</label>
+    </location>
+    <location id="id1" x="420" y="0">
+      <name x="385" y="-36">STARTUP_EVAL</name>
+      <committed />
+    </location>
+    <location id="id2" x="0" y="260">
+      <name x="-35" y="224">CLIMB</name>
+      <label kind="invariant" x="-30" y="276">x &lt;= 6</label>
+    </location>
+    <location id="id3" x="420" y="260">
+      <name x="385" y="224">CLIMB_EVAL</name>
+      <committed />
+    </location>
+    <location id="id4" x="0" y="520">
+      <name x="-35" y="484">DESCENT</name>
+      <label kind="invariant" x="-30" y="536">x &lt;= 6</label>
+    </location>
+    <location id="id5" x="420" y="520">
+      <name x="385" y="484">DESCENT_EVAL</name>
+      <committed />
+    </location>
+    <location id="id6" x="760" y="520">
+      <name x="725" y="484">DESCENT_POST</name>
+      <committed />
+    </location>
+    <location id="id7" x="0" y="800">
+      <name x="-35" y="764">LAND</name>
+      <label kind="invariant" x="-30" y="816">x &lt;= 10</label>
+    </location>
+    <location id="id8" x="420" y="800">
+      <name x="385" y="764">LAND_EVAL</name>
+      <committed />
+    </location>
+    <location id="id9" x="1050" y="800">
+      <name x="1015" y="764">NIGHT_ENTRY</name>
+      <label kind="invariant" x="1020" y="816">x &lt;= 2</label>
+    </location>
+    <location id="id10" x="1450" y="800">
+      <name x="1415" y="764">NIGHT_CHECK</name>
+      <committed />
+    </location>
+    <location id="id11" x="1450" y="1050">
+      <name x="1415" y="1014">NIGHT</name>
+      <label kind="invariant" x="1420" y="1066">x &lt;= 6</label>
+    </location>
+    <location id="id12" x="1050" y="0">
+      <name x="1015" y="-36">SAFE</name>
+      <label kind="invariant" x="1020" y="16">x &lt;= 4</label>
+    </location>
+    <location id="id13" x="1450" y="0">
+      <name x="1415" y="-36">SAFE_EVAL</name>
+      <committed />
+    </location>
+    <location id="id14" x="1450" y="230">
+      <name x="1415" y="194">SAFE_BEACON</name>
+      <label kind="invariant" x="1420" y="246">x &lt;= 2</label>
+    </location>
+    <location id="id15" x="1050" y="230">
+      <name x="1015" y="194">SAFE_CHECK</name>
+      <committed />
+    </location>
+    <location id="id16" x="1050" y="-240">
+      <name x="1015" y="-276">SAFE_RECOVERY</name>
+      <label kind="invariant" x="1020" y="-224">x &lt;= 2</label>
+    </location>
+    <init ref="id0" />
+    <transition>
+      <source ref="id0" />
+      <target ref="id1" />
+      <label kind="select" x="75" y="-108">b : battery_t, g : bool</label>
+      <label kind="guard" x="75" y="-90">x == 6</label>
+      <label kind="assignment" x="75" y="-72">battery = b, gnss_ok = g,
+tx = TX_LOW, log_sd = false</label>
+    </transition>
+    <transition>
+      <source ref="id1" />
+      <target ref="id0" />
+      <label kind="guard" x="70" y="65">battery != LOW &amp;&amp; !gnss_ok</label>
+      <label kind="assignment" x="70" y="83">x = 0</label>
+      <nail x="330" y="100" />
+      <nail x="90" y="100" />
+    </transition>
+    <transition>
+      <source ref="id1" />
+      <target ref="id2" />
+      <label kind="guard" x="65" y="155">battery != LOW &amp;&amp; gnss_ok</label>
+      <label kind="assignment" x="65" y="173">x = 0</label>
+      <nail x="200" y="175" />
+    </transition>
+    <transition>
+      <source ref="id1" />
+      <target ref="id12" />
+      <label kind="guard" x="615" y="-48">battery == LOW</label>
+      <label kind="assignment" x="615" y="-30">x = 0, safe_cycles = 0</label>
+    </transition>
+    <transition>
+      <source ref="id2" />
+      <target ref="id3" />
+      <label kind="select" x="55" y="165">b : battery_t, f : bool, n : bool,
+d : bool, h : bool</label>
+      <label kind="guard" x="55" y="201">x == 6</label>
+      <label kind="assignment" x="55" y="219">battery = b, falling = f, night = n,
+tx_due = d, minute10 = h,
+tx = TX_NONE, log_sd = true</label>
+    </transition>
+    <transition>
+      <source ref="id3" />
+      <target ref="id2" />
+      <label kind="guard" x="35" y="320">battery != LOW &amp;&amp; !falling &amp;&amp; !night</label>
+      <label kind="assignment" x="35" y="338">x = 0, tx = tx_due ?
+(minute10 ? TX_HIGH : TX_LOW) : TX_NONE</label>
+      <nail x="340" y="365" />
+      <nail x="90" y="365" />
+    </transition>
+    <transition>
+      <source ref="id3" />
+      <target ref="id12" />
+      <label kind="guard" x="630" y="55">battery == LOW</label>
+      <label kind="assignment" x="630" y="73">x = 0, safe_cycles = 0</label>
+      <nail x="865" y="130" />
+    </transition>
+    <transition>
+      <source ref="id3" />
+      <target ref="id4" />
+      <label kind="guard" x="60" y="435">battery != LOW &amp;&amp; falling</label>
+      <label kind="assignment" x="60" y="453">x = 0</label>
+      <nail x="200" y="440" />
+    </transition>
+    <transition>
+      <source ref="id3" />
+      <target ref="id9" />
+      <label kind="guard" x="825" y="350">battery != LOW &amp;&amp; !falling &amp;&amp; night</label>
+      <label kind="assignment" x="825" y="368">x = 0</label>
+      <nail x="995" y="320" />
+      <nail x="995" y="680" />
+    </transition>
+    <transition>
+      <source ref="id4" />
+      <target ref="id5" />
+      <label kind="select" x="45" y="428">b : battery_t, s : bool,
+n : bool, d : bool</label>
+      <label kind="guard" x="45" y="464">x == 6</label>
+      <label kind="assignment" x="45" y="482">battery = b, stable = s, night = n,
+tx_due = d, tx = TX_NONE, log_sd = true</label>
+    </transition>
+    <transition>
+      <source ref="id5" />
+      <target ref="id12" />
+      <label kind="guard" x="630" y="150">battery == LOW</label>
+      <label kind="assignment" x="630" y="168">x = 0, safe_cycles = 0</label>
+      <nail x="885" y="420" />
+      <nail x="885" y="30" />
+    </transition>
+    <transition>
+      <source ref="id5" />
+      <target ref="id7" />
+      <label kind="guard" x="35" y="660">battery != LOW &amp;&amp; stable &amp;&amp;
+(landing_count + 1) % 256 &gt;= 10</label>
+      <label kind="assignment" x="35" y="696">landing_count = (landing_count + 1) % 256,
+land_cycles = 0, x = 0</label>
+      <nail x="210" y="675" />
+    </transition>
+    <transition>
+      <source ref="id5" />
+      <target ref="id6" />
+      <label kind="guard" x="475" y="425">battery != LOW &amp;&amp;
+(!stable || (landing_count + 1) % 256 &lt; 10)</label>
+      <label kind="assignment" x="475" y="461">landing_count = stable ?
+(landing_count + 1) % 256 : 0</label>
+    </transition>
+    <transition>
+      <source ref="id6" />
+      <target ref="id4" />
+      <label kind="guard" x="245" y="575">!night</label>
+      <label kind="assignment" x="245" y="593">x = 0, tx = tx_due ? TX_HIGH : TX_NONE</label>
+      <nail x="730" y="620" />
+      <nail x="90" y="620" />
+    </transition>
+    <transition>
+      <source ref="id6" />
+      <target ref="id9" />
+      <label kind="guard" x="900" y="645">night</label>
+      <label kind="assignment" x="900" y="663">x = 0</label>
+    </transition>
+    <transition>
+      <source ref="id7" />
+      <target ref="id8" />
+      <label kind="select" x="50" y="715">b : battery_t, n : bool</label>
+      <label kind="guard" x="50" y="733">x == 10</label>
+      <label kind="assignment" x="50" y="751">battery = b, night = n, log_sd = false,
+tx = land_cycles == 29 ? TX_HIGH : TX_NONE,
+land_cycles = (land_cycles + 1) % 30</label>
+    </transition>
+    <transition>
+      <source ref="id8" />
+      <target ref="id7" />
+      <label kind="guard" x="60" y="875">battery != LOW &amp;&amp; !night</label>
+      <label kind="assignment" x="60" y="893">x = 0</label>
+      <nail x="340" y="900" />
+      <nail x="90" y="900" />
+    </transition>
+    <transition>
+      <source ref="id8" />
+      <target ref="id12" />
+      <label kind="guard" x="530" y="55">battery == LOW</label>
+      <label kind="assignment" x="530" y="73">x = 0, safe_cycles = 0</label>
+      <nail x="930" y="755" />
+      <nail x="930" y="-60" />
+    </transition>
+    <transition>
+      <source ref="id8" />
+      <target ref="id9" />
+      <label kind="guard" x="590" y="755">battery != LOW &amp;&amp; night</label>
+      <label kind="assignment" x="590" y="773">x = 0</label>
+    </transition>
+    <transition>
+      <source ref="id9" />
+      <target ref="id10" />
+      <label kind="guard" x="1200" y="770">x == 2</label>
+    </transition>
+    <transition>
+      <source ref="id10" />
+      <target ref="id11" />
+      <label kind="guard" x="1480" y="880">battery != LOW &amp;&amp; night</label>
+      <label kind="assignment" x="1480" y="898">x = 0</label>
+    </transition>
+    <transition>
+      <source ref="id10" />
+      <target ref="id7" />
+      <label kind="guard" x="570" y="1085">battery != LOW &amp;&amp; !night</label>
+      <label kind="assignment" x="570" y="1103">x = 0, land_cycles = 0</label>
+      <nail x="1300" y="1140" />
+      <nail x="0" y="1140" />
+    </transition>
+    <transition>
+      <source ref="id10" />
+      <target ref="id12" />
+      <label kind="guard" x="1630" y="375">battery == LOW</label>
+      <label kind="assignment" x="1630" y="393">x = 0, safe_cycles = 0</label>
+      <nail x="1710" y="790" />
+      <nail x="1710" y="-80" />
+      <nail x="1050" y="-80" />
+    </transition>
+    <transition>
+      <source ref="id11" />
+      <target ref="id10" />
+      <label kind="select" x="1180" y="910">b : battery_t, n : bool</label>
+      <label kind="guard" x="1180" y="928">x == 6</label>
+      <label kind="assignment" x="1180" y="946">battery = b, night = n,
+log_sd = true, tx = TX_NONE</label>
+      <nail x="1320" y="1000" />
+      <nail x="1320" y="850" />
+    </transition>
+    <transition>
+      <source ref="id12" />
+      <target ref="id13" />
+      <label kind="select" x="1100" y="-95">b : battery_t</label>
+      <label kind="guard" x="1100" y="-77">x == 4</label>
+      <label kind="assignment" x="1100" y="-59">battery = b, safe_cycles = safe_cycles + 1,
+tx = TX_NONE, log_sd = false</label>
+    </transition>
+    <transition>
+      <source ref="id13" />
+      <target ref="id14" />
+      <label kind="guard" x="1475" y="90">safe_cycles == 150</label>
+      <label kind="assignment" x="1475" y="108">x = 0</label>
+    </transition>
+    <transition>
+      <source ref="id13" />
+      <target ref="id15" />
+      <label kind="guard" x="1180" y="115">safe_cycles &lt; 150</label>
+    </transition>
+    <transition>
+      <source ref="id14" />
+      <target ref="id15" />
+      <label kind="select" x="1140" y="250">b : battery_t</label>
+      <label kind="guard" x="1140" y="268">x == 2</label>
+      <label kind="assignment" x="1140" y="286">battery = b, tx = TX_LOW,
+safe_cycles = 0</label>
+    </transition>
+    <transition>
+      <source ref="id15" />
+      <target ref="id12" />
+      <label kind="guard" x="1065" y="95">battery != HIGH</label>
+      <label kind="assignment" x="1065" y="113">x = 0</label>
+    </transition>
+    <transition>
+      <source ref="id15" />
+      <target ref="id16" />
+      <label kind="guard" x="1770" y="20">battery == HIGH</label>
+      <label kind="assignment" x="1770" y="38">x = 0</label>
+      <nail x="1810" y="230" />
+      <nail x="1810" y="-240" />
+    </transition>
+    <transition>
+      <source ref="id16" />
+      <target ref="id0" />
+      <label kind="guard" x="450" y="-265">x == 2</label>
+      <label kind="assignment" x="450" y="-247">x = 0</label>
+      <nail x="0" y="-240" />
+    </transition>
+  </template>
+  <system>OBDH = HAB();
+system OBDH;</system>
+  <queries>
+    <query>
+      <formula>A[] not deadlock</formula>
+      <comment>Absence of deadlocks in the abstract model.</comment>
+    </query>
+    <query>
+      <formula>E&lt;&gt; OBDH.STARTUP</formula>
+      <comment>Reachability of STARTUP.</comment>
+    </query>
+    <query>
+      <formula>E&lt;&gt; OBDH.CLIMB</formula>
+      <comment>Reachability of CLIMB.</comment>
+    </query>
+    <query>
+      <formula>E&lt;&gt; OBDH.DESCENT</formula>
+      <comment>Reachability of DESCENT.</comment>
+    </query>
+    <query>
+      <formula>E&lt;&gt; OBDH.LAND</formula>
+      <comment>Reachability of LAND.</comment>
+    </query>
+    <query>
+      <formula>E&lt;&gt; OBDH.NIGHT</formula>
+      <comment>Reachability of NIGHT.</comment>
+    </query>
+    <query>
+      <formula>E&lt;&gt; OBDH.SAFE</formula>
+      <comment>Reachability of SAFE.</comment>
+    </query>
+    <query>
+      <formula>A[] (OBDH.SAFE_RECOVERY imply battery == HIGH)</formula>
+      <comment>SAFE exit requires ADC &gt; 401.</comment>
+    </query>
+    <query>
+      <formula>A[] (OBDH.SAFE imply battery != HIGH)</formula>
+      <comment>SAFE sleep only while cached battery ADC &lt;= 401.</comment>
+    </query>
+    <query>
+      <formula>A[] (OBDH.LAND_EVAL imply OBDH.land_cycles &lt; 30)</formula>
+      <comment>LAND transmission counter resets every 30 cycles.</comment>
+    </query>
+    <query>
+      <formula>E&lt;&gt; (OBDH.SAFE_CHECK &amp;&amp; OBDH.tx == TX_LOW)</formula>
+      <comment>Reachability of the SAFE low-power beacon.</comment>
+    </query>
+    <query>
+      <formula>E&lt;&gt; (OBDH.LAND_EVAL &amp;&amp; OBDH.tx == TX_HIGH)</formula>
+      <comment>Reachability of the LAND high-power beacon.</comment>
+    </query>
+  </queries>
+</nta>

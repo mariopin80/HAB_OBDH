@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE nta PUBLIC "-//Uppaal Team//DTD Flat System 1.1//EN" "http://www.it.uu.se/research/group/darts/uppaal/flat-1_1.dtd">
+<nta>
+  <declaration />
+  <template>
+    <name x="5" y="5">OBDH</name>
+    <declaration />
+    <location id="id0" x="0" y="0">
+      <name x="-57" y="26">INITIALIZATION</name>
+    </location>
+    <location id="id1" x="220" y="0">
+      <name x="178" y="26">PRELAUNCH</name>
+    </location>
+    <location id="id2" x="440" y="0">
+      <name x="416" y="26">CLIMB</name>
+    </location>
+    <location id="id3" x="660" y="0">
+      <name x="630" y="26">DESCENT</name>
+    </location>
+    <location id="id4" x="880" y="0">
+      <name x="852" y="26">LANDED</name>
+    </location>
+    <location id="id5" x="320" y="240">
+      <name x="278" y="267">LOW_POWER</name>
+    </location>
+    <location id="id6" x="660" y="360">
+      <name x="643" y="386">SAFE</name>
+    </location>
+    <location id="id7" x="440" y="-240">
+      <name x="400" y="-276">RECOVERY</name>
+    </location>
+    <init ref="id0" />
+    <transition>
+      <source ref="id0" />
+      <target ref="id1" />
+    </transition>
+    <transition>
+      <source ref="id1" />
+      <target ref="id2" />
+    </transition>
+    <transition>
+      <source ref="id2" />
+      <target ref="id3" />
+    </transition>
+    <transition>
+      <source ref="id3" />
+      <target ref="id4" />
+    </transition>
+    <transition>
+      <source ref="id0" />
+      <target ref="id7" />
+      <nail x="0" y="-240" />
+    </transition>
+    <transition>
+      <source ref="id1" />
+      <target ref="id5" />
+    </transition>
+    <transition>
+      <source ref="id2" />
+      <target ref="id5" />
+    </transition>
+    <transition>
+      <source ref="id3" />
+      <target ref="id5" />
+    </transition>
+    <transition>
+      <source ref="id4" />
+      <target ref="id5" />
+    </transition>
+    <transition>
+      <source ref="id0" />
+      <target ref="id6" />
+      <nail x="-45" y="360" />
+    </transition>
+    <transition>
+      <source ref="id1" />
+      <target ref="id6" />
+      <nail x="120" y="320" />
+      <nail x="450" y="360" />
+    </transition>
+    <transition>
+      <source ref="id2" />
+      <target ref="id6" />
+      <nail x="490" y="250" />
+    </transition>
+    <transition>
+      <source ref="id3" />
+      <target ref="id6" />
+    </transition>
+    <transition>
+      <source ref="id4" />
+      <target ref="id6" />
+      <nail x="880" y="360" />
+    </transition>
+    <transition>
+      <source ref="id5" />
+      <target ref="id6" />
+    </transition>
+    <transition>
+      <source ref="id5" />
+      <target ref="id7" />
+      <nail x="-110" y="240" />
+      <nail x="-110" y="-310" />
+      <nail x="440" y="-310" />
+    </transition>
+    <transition>
+      <source ref="id6" />
+      <target ref="id7" />
+      <nail x="1020" y="360" />
+      <nail x="1020" y="-240" />
+    </transition>
+    <transition>
+      <source ref="id7" />
+      <target ref="id1" />
+    </transition>
+    <transition>
+      <source ref="id7" />
+      <target ref="id2" />
+    </transition>
+    <transition>
+      <source ref="id7" />
+      <target ref="id3" />
+    </transition>
+    <transition>
+      <source ref="id7" />
+      <target ref="id4" />
+    </transition>
+    <transition>
+      <source ref="id7" />
+      <target ref="id6" />
+      <nail x="965" y="-190" />
+      <nail x="965" y="305" />
+    </transition>
+  </template>
+  <system>system OBDH;</system>
+</nta>
