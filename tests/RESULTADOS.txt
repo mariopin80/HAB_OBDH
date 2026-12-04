@@ -1,0 +1,14 @@
+PASS nominal, night, invalid UTC, morning recovery
+PASS energy thresholds and persistence
+PASS invalid and insufficient GNSS cannot confirm landing
+PASS reset after landing with persisted context
+PASS invalid context quarantine
+PASS low battery on first boot can recover to prelaunch
+PASS climb transmission intervals and high power selection
+PASS legacy wire size and signed altitude handling
+PASS blank EEPROM, restore phase, no redundant writes, spaced checkpoints
+PASS interrupted EEPROM write at every changed-byte boundary
+PASS CRC corruption quarantine
+PASS sequential acquisition and transmission despite SD initialization/write failure
+PASS critical EPS bypasses acquisition/storage/transmission
+PASS NMEA: GGA/RMC, GN talker, signed coordinates/altitude, boundary satellites, UTC without fix, checksum, invalid fields and overflow

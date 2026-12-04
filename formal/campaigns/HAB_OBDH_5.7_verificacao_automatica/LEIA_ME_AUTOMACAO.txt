@@ -1,0 +1,13 @@
+VERIFICACAO AUTOMATICA HAB OBDH 5.7
+
+1. Extraia todo o ZIP para uma pasta no Windows.
+2. Abra Executar_Verificacao_5.7.bat.
+3. Se solicitado, selecione verifyta.exe na pasta bin da sua instalacao do UPPAAL. Use sua instalacao licenciada.
+4. O script executa os 10 XMLs sequencialmente e gera uma pasta Resultados_* com CSV e logs.
+5. Envie Resultados_5.7.csv e, em caso de erro, os logs.
+
+Nenhum modelo XML e modificado. Nao e necessario instalar Python.
+O BAT utiliza PowerShell com bypass de politica somente para esse processo; revise o PS1 se desejar.
+O parser reconhece os vereditos textuais usuais de verifyta. Se a versao instalada usar outro formato, as queries ficam sem resultado conclusivo; os logs sao preservados.
+O CSV e atualizado apos cada cenario. Nao ha prazo maximo imposto ao verificador.
+Script nao executado com verifyta neste ambiente.

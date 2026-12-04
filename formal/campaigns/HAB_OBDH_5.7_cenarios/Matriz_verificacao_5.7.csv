@@ -1,0 +1,165 @@
+﻿Cenario;ID;Objetivo;Query UPPAAL;Resultado esperado;Resultado observado
+CONTEXT_CORRUPT;CONTEXT_CORRUPT-01;Initial launch preparation reachable;E<> OBDH.PRELAUNCH;Satisfeita;Pendente
+CONTEXT_CORRUPT;CONTEXT_CORRUPT-02;Reset really injected in target mode;E<> (reset_done && reset_origin == M_DESCENT && OBDH.INITIALIZATION);Satisfeita;Pendente
+CONTEXT_CORRUPT;CONTEXT_CORRUPT-03;Safe configuration after reset;E<> (reset_done && OBDH.SAFE);Satisfeita;Pendente
+CONTEXT_CORRUPT;CONTEXT_CORRUPT-04;Reset is not a new mission;A[] (reset_done imply !new_mission);Satisfeita;Pendente
+CONTEXT_CORRUPT;CONTEXT_CORRUPT-05;Corruption is exercised;E<> (context_corrupt && OBDH.SAFE);Satisfeita;Pendente
+CONTEXT_CORRUPT;CONTEXT_CORRUPT-06;Invalid context never accepted;A[] (context_corrupt imply !nv_valid && critical_fault && !new_mission);Satisfeita;Pendente
+CONTEXT_CORRUPT;CONTEXT_CORRUPT-07;No unsupported phase recovery or transmission;A[] (context_corrupt imply !resumed_after_reset && !tx_after_reset);Satisfeita;Pendente
+CONTEXT_CORRUPT;CONTEXT_CORRUPT-08;No nominal operation with invalid context;A[] (context_corrupt imply !OBDH.PRELAUNCH && !OBDH.CLIMB && !OBDH.DESCENT && !OBDH.LANDED);Satisfeita;Pendente
+CONTEXT_CORRUPT;CONTEXT_CORRUPT-09;No deadlock;A[] not deadlock;Satisfeita;Pendente
+CONTEXT_CORRUPT;CONTEXT_CORRUPT-10;Night only after landing;A[] (OBDH.NIGHT imply last_phase == P_LANDED);Satisfeita;Pendente
+CONTEXT_CORRUPT;CONTEXT_CORRUPT-11;No transmission after landing in the night window;A[] !tx_in_night;Satisfeita;Pendente
+CONTEXT_CORRUPT;CONTEXT_CORRUPT-12;Altitude grid;A[] (altitude_m % 20 == 0 && env_altitude_m % 20 == 0);Satisfeita;Pendente
+CONTEXT_CORRUPT;CONTEXT_CORRUPT-13;Vertical speed grid;A[] (vertical_speed_cms % 1000 == 0);Satisfeita;Pendente
+CONTEXT_CORRUPT;CONTEXT_CORRUPT-14;Temperature grid;A[] (temp1_dC % 20 == 0 && temp2_dC % 20 == 0 && temp3_dC % 20 == 0 && temp_bmp_dC % 20 == 0);Satisfeita;Pendente
+CONTEXT_CORRUPT;CONTEXT_CORRUPT-15;RF power domain;A[] (comm_tx_power == TX_POWER_LOW || comm_tx_power == TX_POWER_HIGH);Satisfeita;Pendente
+CONTEXT_CORRUPT;CONTEXT_CORRUPT-16;Mode mirror after initialization/reset;A[] (mission_mode == M_INITIALIZATION imply OBDH.INITIALIZATION);Satisfeita;Pendente
+ENERGY_OSCILLATION;ENERGY_OSCILLATION-01;Initial launch preparation reachable;E<> OBDH.PRELAUNCH;Satisfeita;Pendente
+ENERGY_OSCILLATION;ENERGY_OSCILLATION-02;Critical threshold exercised;E<> (OBDH.SAFE && vbat == 390);Satisfeita;Pendente
+ENERGY_OSCILLATION;ENERGY_OSCILLATION-03;Hysteresis lower edge exercised;E<> (OBDH.SAFE && vbat == 391);Satisfeita;Pendente
+ENERGY_OSCILLATION;ENERGY_OSCILLATION-04;Recovery threshold exercised;E<> (OBDH.SAFE && vbat == 401);Satisfeita;Pendente
+ENERGY_OSCILLATION;ENERGY_OSCILLATION-05;Recovery threshold plus one exercised;E<> (OBDH.SAFE && vbat == 402);Satisfeita;Pendente
+ENERGY_OSCILLATION;ENERGY_OSCILLATION-06;Short excursions must not trigger recovery;A[] ((mission_seconds >= 225 && mission_seconds < 360) imply OBDH.SAFE);Satisfeita;Pendente
+ENERGY_OSCILLATION;ENERGY_OSCILLATION-07;Resume after stable voltage;E<> (OBDH.CLIMB && mission_seconds >= 400);Satisfeita;Pendente
+ENERGY_OSCILLATION;ENERGY_OSCILLATION-08;Eventual resume after stable voltage;(OBDH.SAFE && mission_seconds >= 360) --> (OBDH.CLIMB || OBDH.DESCENT || OBDH.LANDED);Satisfeita;Pendente
+ENERGY_OSCILLATION;ENERGY_OSCILLATION-09;No deadlock;A[] not deadlock;Satisfeita;Pendente
+ENERGY_OSCILLATION;ENERGY_OSCILLATION-10;Night only after landing;A[] (OBDH.NIGHT imply last_phase == P_LANDED);Satisfeita;Pendente
+ENERGY_OSCILLATION;ENERGY_OSCILLATION-11;No transmission after landing in the night window;A[] !tx_in_night;Satisfeita;Pendente
+ENERGY_OSCILLATION;ENERGY_OSCILLATION-12;Altitude grid;A[] (altitude_m % 20 == 0 && env_altitude_m % 20 == 0);Satisfeita;Pendente
+ENERGY_OSCILLATION;ENERGY_OSCILLATION-13;Vertical speed grid;A[] (vertical_speed_cms % 1000 == 0);Satisfeita;Pendente
+ENERGY_OSCILLATION;ENERGY_OSCILLATION-14;Temperature grid;A[] (temp1_dC % 20 == 0 && temp2_dC % 20 == 0 && temp3_dC % 20 == 0 && temp_bmp_dC % 20 == 0);Satisfeita;Pendente
+ENERGY_OSCILLATION;ENERGY_OSCILLATION-15;RF power domain;A[] (comm_tx_power == TX_POWER_LOW || comm_tx_power == TX_POWER_HIGH);Satisfeita;Pendente
+ENERGY_OSCILLATION;ENERGY_OSCILLATION-16;Mode mirror after initialization/reset;A[] (mission_mode == M_INITIALIZATION imply OBDH.INITIALIZATION);Satisfeita;Pendente
+EPS_GNSS;EPS_GNSS-01;Initial launch preparation reachable;E<> OBDH.PRELAUNCH;Satisfeita;Pendente
+EPS_GNSS;EPS_GNSS-02;Simultaneous EPS and GNSS unavailability exercised;E<> (combined_seen && OBDH.SAFE);Satisfeita;Pendente
+EPS_GNSS;EPS_GNSS-03;Flight resumes after both faults;E<> (combined_seen && OBDH.CLIMB && mission_seconds >= 400);Satisfeita;Pendente
+EPS_GNSS;EPS_GNSS-04;Eventual flight resumption in controlled scenario;(combined_seen && OBDH.SAFE) --> (OBDH.CLIMB || OBDH.DESCENT || OBDH.LANDED);Satisfeita;Pendente
+EPS_GNSS;EPS_GNSS-05;No deadlock;A[] not deadlock;Satisfeita;Pendente
+EPS_GNSS;EPS_GNSS-06;Night only after landing;A[] (OBDH.NIGHT imply last_phase == P_LANDED);Satisfeita;Pendente
+EPS_GNSS;EPS_GNSS-07;No transmission after landing in the night window;A[] !tx_in_night;Satisfeita;Pendente
+EPS_GNSS;EPS_GNSS-08;Altitude grid;A[] (altitude_m % 20 == 0 && env_altitude_m % 20 == 0);Satisfeita;Pendente
+EPS_GNSS;EPS_GNSS-09;Vertical speed grid;A[] (vertical_speed_cms % 1000 == 0);Satisfeita;Pendente
+EPS_GNSS;EPS_GNSS-10;Temperature grid;A[] (temp1_dC % 20 == 0 && temp2_dC % 20 == 0 && temp3_dC % 20 == 0 && temp_bmp_dC % 20 == 0);Satisfeita;Pendente
+EPS_GNSS;EPS_GNSS-11;RF power domain;A[] (comm_tx_power == TX_POWER_LOW || comm_tx_power == TX_POWER_HIGH);Satisfeita;Pendente
+EPS_GNSS;EPS_GNSS-12;Mode mirror after initialization/reset;A[] (mission_mode == M_INITIALIZATION imply OBDH.INITIALIZATION);Satisfeita;Pendente
+RESET_CLIMB;RESET_CLIMB-01;Initial launch preparation reachable;E<> OBDH.PRELAUNCH;Satisfeita;Pendente
+RESET_CLIMB;RESET_CLIMB-02;Reset really injected in target mode;E<> (reset_done && reset_origin == M_CLIMB && OBDH.INITIALIZATION);Satisfeita;Pendente
+RESET_CLIMB;RESET_CLIMB-03;Safe configuration after reset;E<> (reset_done && OBDH.SAFE);Satisfeita;Pendente
+RESET_CLIMB;RESET_CLIMB-04;Reset is not a new mission;A[] (reset_done imply !new_mission);Satisfeita;Pendente
+RESET_CLIMB;RESET_CLIMB-05;Recovery actually reached after reset;E<> (reset_done && OBDH.RECOVERY);Satisfeita;Pendente
+RESET_CLIMB;RESET_CLIMB-06;Correct first nominal mode after reset;E<> (resumed_after_reset && resumed_mode == M_CLIMB);Satisfeita;Pendente
+RESET_CLIMB;RESET_CLIMB-07;No incorrect first resume mode;A[] (resumed_after_reset imply resumed_mode == M_CLIMB);Satisfeita;Pendente
+RESET_CLIMB;RESET_CLIMB-08;No phase regression after valid-context reset;A[] (reset_done imply last_phase >= phase_before_reset);Satisfeita;Pendente
+RESET_CLIMB;RESET_CLIMB-09;Eventual resume in this controlled scenario;reset_done --> resumed_after_reset;Satisfeita;Pendente
+RESET_CLIMB;RESET_CLIMB-10;No deadlock;A[] not deadlock;Satisfeita;Pendente
+RESET_CLIMB;RESET_CLIMB-11;Night only after landing;A[] (OBDH.NIGHT imply last_phase == P_LANDED);Satisfeita;Pendente
+RESET_CLIMB;RESET_CLIMB-12;No transmission after landing in the night window;A[] !tx_in_night;Satisfeita;Pendente
+RESET_CLIMB;RESET_CLIMB-13;Altitude grid;A[] (altitude_m % 20 == 0 && env_altitude_m % 20 == 0);Satisfeita;Pendente
+RESET_CLIMB;RESET_CLIMB-14;Vertical speed grid;A[] (vertical_speed_cms % 1000 == 0);Satisfeita;Pendente
+RESET_CLIMB;RESET_CLIMB-15;Temperature grid;A[] (temp1_dC % 20 == 0 && temp2_dC % 20 == 0 && temp3_dC % 20 == 0 && temp_bmp_dC % 20 == 0);Satisfeita;Pendente
+RESET_CLIMB;RESET_CLIMB-16;RF power domain;A[] (comm_tx_power == TX_POWER_LOW || comm_tx_power == TX_POWER_HIGH);Satisfeita;Pendente
+RESET_CLIMB;RESET_CLIMB-17;Mode mirror after initialization/reset;A[] (mission_mode == M_INITIALIZATION imply OBDH.INITIALIZATION);Satisfeita;Pendente
+RESET_DESCENT;RESET_DESCENT-01;Initial launch preparation reachable;E<> OBDH.PRELAUNCH;Satisfeita;Pendente
+RESET_DESCENT;RESET_DESCENT-02;Reset really injected in target mode;E<> (reset_done && reset_origin == M_DESCENT && OBDH.INITIALIZATION);Satisfeita;Pendente
+RESET_DESCENT;RESET_DESCENT-03;Safe configuration after reset;E<> (reset_done && OBDH.SAFE);Satisfeita;Pendente
+RESET_DESCENT;RESET_DESCENT-04;Reset is not a new mission;A[] (reset_done imply !new_mission);Satisfeita;Pendente
+RESET_DESCENT;RESET_DESCENT-05;Recovery actually reached after reset;E<> (reset_done && OBDH.RECOVERY);Satisfeita;Pendente
+RESET_DESCENT;RESET_DESCENT-06;Correct first nominal mode after reset;E<> (resumed_after_reset && resumed_mode == M_DESCENT);Satisfeita;Pendente
+RESET_DESCENT;RESET_DESCENT-07;No incorrect first resume mode;A[] (resumed_after_reset imply resumed_mode == M_DESCENT);Satisfeita;Pendente
+RESET_DESCENT;RESET_DESCENT-08;No phase regression after valid-context reset;A[] (reset_done imply last_phase >= phase_before_reset);Satisfeita;Pendente
+RESET_DESCENT;RESET_DESCENT-09;Eventual resume in this controlled scenario;reset_done --> resumed_after_reset;Satisfeita;Pendente
+RESET_DESCENT;RESET_DESCENT-10;No deadlock;A[] not deadlock;Satisfeita;Pendente
+RESET_DESCENT;RESET_DESCENT-11;Night only after landing;A[] (OBDH.NIGHT imply last_phase == P_LANDED);Satisfeita;Pendente
+RESET_DESCENT;RESET_DESCENT-12;No transmission after landing in the night window;A[] !tx_in_night;Satisfeita;Pendente
+RESET_DESCENT;RESET_DESCENT-13;Altitude grid;A[] (altitude_m % 20 == 0 && env_altitude_m % 20 == 0);Satisfeita;Pendente
+RESET_DESCENT;RESET_DESCENT-14;Vertical speed grid;A[] (vertical_speed_cms % 1000 == 0);Satisfeita;Pendente
+RESET_DESCENT;RESET_DESCENT-15;Temperature grid;A[] (temp1_dC % 20 == 0 && temp2_dC % 20 == 0 && temp3_dC % 20 == 0 && temp_bmp_dC % 20 == 0);Satisfeita;Pendente
+RESET_DESCENT;RESET_DESCENT-16;RF power domain;A[] (comm_tx_power == TX_POWER_LOW || comm_tx_power == TX_POWER_HIGH);Satisfeita;Pendente
+RESET_DESCENT;RESET_DESCENT-17;Mode mirror after initialization/reset;A[] (mission_mode == M_INITIALIZATION imply OBDH.INITIALIZATION);Satisfeita;Pendente
+RESET_LANDED;RESET_LANDED-01;Initial launch preparation reachable;E<> OBDH.PRELAUNCH;Satisfeita;Pendente
+RESET_LANDED;RESET_LANDED-02;Reset really injected in target mode;E<> (reset_done && reset_origin == M_LANDED && OBDH.INITIALIZATION);Satisfeita;Pendente
+RESET_LANDED;RESET_LANDED-03;Safe configuration after reset;E<> (reset_done && OBDH.SAFE);Satisfeita;Pendente
+RESET_LANDED;RESET_LANDED-04;Reset is not a new mission;A[] (reset_done imply !new_mission);Satisfeita;Pendente
+RESET_LANDED;RESET_LANDED-05;Recovery actually reached after reset;E<> (reset_done && OBDH.RECOVERY);Satisfeita;Pendente
+RESET_LANDED;RESET_LANDED-06;Correct first nominal mode after reset;E<> (resumed_after_reset && resumed_mode == M_LANDED);Satisfeita;Pendente
+RESET_LANDED;RESET_LANDED-07;No incorrect first resume mode;A[] (resumed_after_reset imply resumed_mode == M_LANDED);Satisfeita;Pendente
+RESET_LANDED;RESET_LANDED-08;No phase regression after valid-context reset;A[] (reset_done imply last_phase >= phase_before_reset);Satisfeita;Pendente
+RESET_LANDED;RESET_LANDED-09;Eventual resume in this controlled scenario;reset_done --> resumed_after_reset;Satisfeita;Pendente
+RESET_LANDED;RESET_LANDED-10;No deadlock;A[] not deadlock;Satisfeita;Pendente
+RESET_LANDED;RESET_LANDED-11;Night only after landing;A[] (OBDH.NIGHT imply last_phase == P_LANDED);Satisfeita;Pendente
+RESET_LANDED;RESET_LANDED-12;No transmission after landing in the night window;A[] !tx_in_night;Satisfeita;Pendente
+RESET_LANDED;RESET_LANDED-13;Altitude grid;A[] (altitude_m % 20 == 0 && env_altitude_m % 20 == 0);Satisfeita;Pendente
+RESET_LANDED;RESET_LANDED-14;Vertical speed grid;A[] (vertical_speed_cms % 1000 == 0);Satisfeita;Pendente
+RESET_LANDED;RESET_LANDED-15;Temperature grid;A[] (temp1_dC % 20 == 0 && temp2_dC % 20 == 0 && temp3_dC % 20 == 0 && temp_bmp_dC % 20 == 0);Satisfeita;Pendente
+RESET_LANDED;RESET_LANDED-16;RF power domain;A[] (comm_tx_power == TX_POWER_LOW || comm_tx_power == TX_POWER_HIGH);Satisfeita;Pendente
+RESET_LANDED;RESET_LANDED-17;Mode mirror after initialization/reset;A[] (mission_mode == M_INITIALIZATION imply OBDH.INITIALIZATION);Satisfeita;Pendente
+RESET_NIGHT;RESET_NIGHT-01;Initial launch preparation reachable;E<> OBDH.PRELAUNCH;Satisfeita;Pendente
+RESET_NIGHT;RESET_NIGHT-02;Reset really injected in target mode;E<> (reset_done && reset_origin == M_NIGHT && OBDH.INITIALIZATION);Satisfeita;Pendente
+RESET_NIGHT;RESET_NIGHT-03;Safe configuration after reset;E<> (reset_done && OBDH.SAFE);Satisfeita;Pendente
+RESET_NIGHT;RESET_NIGHT-04;Reset is not a new mission;A[] (reset_done imply !new_mission);Satisfeita;Pendente
+RESET_NIGHT;RESET_NIGHT-05;Recovery actually reached after reset;E<> (reset_done && OBDH.RECOVERY);Satisfeita;Pendente
+RESET_NIGHT;RESET_NIGHT-06;Correct first nominal mode after reset;E<> (resumed_after_reset && resumed_mode == M_LANDED);Satisfeita;Pendente
+RESET_NIGHT;RESET_NIGHT-07;No incorrect first resume mode;A[] (resumed_after_reset imply resumed_mode == M_LANDED);Satisfeita;Pendente
+RESET_NIGHT;RESET_NIGHT-08;No phase regression after valid-context reset;A[] (reset_done imply last_phase >= phase_before_reset);Satisfeita;Pendente
+RESET_NIGHT;RESET_NIGHT-09;Eventual resume in this controlled scenario;reset_done --> resumed_after_reset;Satisfeita;Pendente
+RESET_NIGHT;RESET_NIGHT-10;No post-reset beacon before search window opens;A[] ((reset_done && env_night) imply !tx_after_reset);Satisfeita;Pendente
+RESET_NIGHT;RESET_NIGHT-11;No deadlock;A[] not deadlock;Satisfeita;Pendente
+RESET_NIGHT;RESET_NIGHT-12;Night only after landing;A[] (OBDH.NIGHT imply last_phase == P_LANDED);Satisfeita;Pendente
+RESET_NIGHT;RESET_NIGHT-13;No transmission after landing in the night window;A[] !tx_in_night;Satisfeita;Pendente
+RESET_NIGHT;RESET_NIGHT-14;Altitude grid;A[] (altitude_m % 20 == 0 && env_altitude_m % 20 == 0);Satisfeita;Pendente
+RESET_NIGHT;RESET_NIGHT-15;Vertical speed grid;A[] (vertical_speed_cms % 1000 == 0);Satisfeita;Pendente
+RESET_NIGHT;RESET_NIGHT-16;Temperature grid;A[] (temp1_dC % 20 == 0 && temp2_dC % 20 == 0 && temp3_dC % 20 == 0 && temp_bmp_dC % 20 == 0);Satisfeita;Pendente
+RESET_NIGHT;RESET_NIGHT-17;RF power domain;A[] (comm_tx_power == TX_POWER_LOW || comm_tx_power == TX_POWER_HIGH);Satisfeita;Pendente
+RESET_NIGHT;RESET_NIGHT-18;Mode mirror after initialization/reset;A[] (mission_mode == M_INITIALIZATION imply OBDH.INITIALIZATION);Satisfeita;Pendente
+RESET_PRELAUNCH;RESET_PRELAUNCH-01;Initial launch preparation reachable;E<> OBDH.PRELAUNCH;Satisfeita;Pendente
+RESET_PRELAUNCH;RESET_PRELAUNCH-02;Reset really injected in target mode;E<> (reset_done && reset_origin == M_PRELAUNCH && OBDH.INITIALIZATION);Satisfeita;Pendente
+RESET_PRELAUNCH;RESET_PRELAUNCH-03;Safe configuration after reset;E<> (reset_done && OBDH.SAFE);Satisfeita;Pendente
+RESET_PRELAUNCH;RESET_PRELAUNCH-04;Reset is not a new mission;A[] (reset_done imply !new_mission);Satisfeita;Pendente
+RESET_PRELAUNCH;RESET_PRELAUNCH-05;Recovery actually reached after reset;E<> (reset_done && OBDH.RECOVERY);Satisfeita;Pendente
+RESET_PRELAUNCH;RESET_PRELAUNCH-06;Correct first nominal mode after reset;E<> (resumed_after_reset && resumed_mode == M_PRELAUNCH);Satisfeita;Pendente
+RESET_PRELAUNCH;RESET_PRELAUNCH-07;No incorrect first resume mode;A[] (resumed_after_reset imply resumed_mode == M_PRELAUNCH);Satisfeita;Pendente
+RESET_PRELAUNCH;RESET_PRELAUNCH-08;No phase regression after valid-context reset;A[] (reset_done imply last_phase >= phase_before_reset);Satisfeita;Pendente
+RESET_PRELAUNCH;RESET_PRELAUNCH-09;Eventual resume in this controlled scenario;reset_done --> resumed_after_reset;Satisfeita;Pendente
+RESET_PRELAUNCH;RESET_PRELAUNCH-10;No deadlock;A[] not deadlock;Satisfeita;Pendente
+RESET_PRELAUNCH;RESET_PRELAUNCH-11;Night only after landing;A[] (OBDH.NIGHT imply last_phase == P_LANDED);Satisfeita;Pendente
+RESET_PRELAUNCH;RESET_PRELAUNCH-12;No transmission after landing in the night window;A[] !tx_in_night;Satisfeita;Pendente
+RESET_PRELAUNCH;RESET_PRELAUNCH-13;Altitude grid;A[] (altitude_m % 20 == 0 && env_altitude_m % 20 == 0);Satisfeita;Pendente
+RESET_PRELAUNCH;RESET_PRELAUNCH-14;Vertical speed grid;A[] (vertical_speed_cms % 1000 == 0);Satisfeita;Pendente
+RESET_PRELAUNCH;RESET_PRELAUNCH-15;Temperature grid;A[] (temp1_dC % 20 == 0 && temp2_dC % 20 == 0 && temp3_dC % 20 == 0 && temp_bmp_dC % 20 == 0);Satisfeita;Pendente
+RESET_PRELAUNCH;RESET_PRELAUNCH-16;RF power domain;A[] (comm_tx_power == TX_POWER_LOW || comm_tx_power == TX_POWER_HIGH);Satisfeita;Pendente
+RESET_PRELAUNCH;RESET_PRELAUNCH-17;Mode mirror after initialization/reset;A[] (mission_mode == M_INITIALIZATION imply OBDH.INITIALIZATION);Satisfeita;Pendente
+RESET_RECOVERY;RESET_RECOVERY-01;Initial launch preparation reachable;E<> OBDH.PRELAUNCH;Satisfeita;Pendente
+RESET_RECOVERY;RESET_RECOVERY-02;Reset really injected in target mode;E<> (reset_done && reset_origin == M_RECOVERY && OBDH.INITIALIZATION);Satisfeita;Pendente
+RESET_RECOVERY;RESET_RECOVERY-03;Safe configuration after reset;E<> (reset_done && OBDH.SAFE);Satisfeita;Pendente
+RESET_RECOVERY;RESET_RECOVERY-04;Reset is not a new mission;A[] (reset_done imply !new_mission);Satisfeita;Pendente
+RESET_RECOVERY;RESET_RECOVERY-05;Recovery actually reached after reset;E<> (reset_done && OBDH.RECOVERY);Satisfeita;Pendente
+RESET_RECOVERY;RESET_RECOVERY-06;Correct first nominal mode after reset;E<> (resumed_after_reset && resumed_mode == M_CLIMB);Satisfeita;Pendente
+RESET_RECOVERY;RESET_RECOVERY-07;No incorrect first resume mode;A[] (resumed_after_reset imply resumed_mode == M_CLIMB);Satisfeita;Pendente
+RESET_RECOVERY;RESET_RECOVERY-08;No phase regression after valid-context reset;A[] (reset_done imply last_phase >= phase_before_reset);Satisfeita;Pendente
+RESET_RECOVERY;RESET_RECOVERY-09;Eventual resume in this controlled scenario;reset_done --> resumed_after_reset;Satisfeita;Pendente
+RESET_RECOVERY;RESET_RECOVERY-10;No deadlock;A[] not deadlock;Satisfeita;Pendente
+RESET_RECOVERY;RESET_RECOVERY-11;Night only after landing;A[] (OBDH.NIGHT imply last_phase == P_LANDED);Satisfeita;Pendente
+RESET_RECOVERY;RESET_RECOVERY-12;No transmission after landing in the night window;A[] !tx_in_night;Satisfeita;Pendente
+RESET_RECOVERY;RESET_RECOVERY-13;Altitude grid;A[] (altitude_m % 20 == 0 && env_altitude_m % 20 == 0);Satisfeita;Pendente
+RESET_RECOVERY;RESET_RECOVERY-14;Vertical speed grid;A[] (vertical_speed_cms % 1000 == 0);Satisfeita;Pendente
+RESET_RECOVERY;RESET_RECOVERY-15;Temperature grid;A[] (temp1_dC % 20 == 0 && temp2_dC % 20 == 0 && temp3_dC % 20 == 0 && temp_bmp_dC % 20 == 0);Satisfeita;Pendente
+RESET_RECOVERY;RESET_RECOVERY-16;RF power domain;A[] (comm_tx_power == TX_POWER_LOW || comm_tx_power == TX_POWER_HIGH);Satisfeita;Pendente
+RESET_RECOVERY;RESET_RECOVERY-17;Mode mirror after initialization/reset;A[] (mission_mode == M_INITIALIZATION imply OBDH.INITIALIZATION);Satisfeita;Pendente
+RESET_SAFE;RESET_SAFE-01;Initial launch preparation reachable;E<> OBDH.PRELAUNCH;Satisfeita;Pendente
+RESET_SAFE;RESET_SAFE-02;Reset really injected in target mode;E<> (reset_done && reset_origin == M_SAFE && OBDH.INITIALIZATION);Satisfeita;Pendente
+RESET_SAFE;RESET_SAFE-03;Safe configuration after reset;E<> (reset_done && OBDH.SAFE);Satisfeita;Pendente
+RESET_SAFE;RESET_SAFE-04;Reset is not a new mission;A[] (reset_done imply !new_mission);Satisfeita;Pendente
+RESET_SAFE;RESET_SAFE-05;Recovery actually reached after reset;E<> (reset_done && OBDH.RECOVERY);Satisfeita;Pendente
+RESET_SAFE;RESET_SAFE-06;Correct first nominal mode after reset;E<> (resumed_after_reset && resumed_mode == M_CLIMB);Satisfeita;Pendente
+RESET_SAFE;RESET_SAFE-07;No incorrect first resume mode;A[] (resumed_after_reset imply resumed_mode == M_CLIMB);Satisfeita;Pendente
+RESET_SAFE;RESET_SAFE-08;No phase regression after valid-context reset;A[] (reset_done imply last_phase >= phase_before_reset);Satisfeita;Pendente
+RESET_SAFE;RESET_SAFE-09;Eventual resume in this controlled scenario;reset_done --> resumed_after_reset;Satisfeita;Pendente
+RESET_SAFE;RESET_SAFE-10;No deadlock;A[] not deadlock;Satisfeita;Pendente
+RESET_SAFE;RESET_SAFE-11;Night only after landing;A[] (OBDH.NIGHT imply last_phase == P_LANDED);Satisfeita;Pendente
+RESET_SAFE;RESET_SAFE-12;No transmission after landing in the night window;A[] !tx_in_night;Satisfeita;Pendente
+RESET_SAFE;RESET_SAFE-13;Altitude grid;A[] (altitude_m % 20 == 0 && env_altitude_m % 20 == 0);Satisfeita;Pendente
+RESET_SAFE;RESET_SAFE-14;Vertical speed grid;A[] (vertical_speed_cms % 1000 == 0);Satisfeita;Pendente
+RESET_SAFE;RESET_SAFE-15;Temperature grid;A[] (temp1_dC % 20 == 0 && temp2_dC % 20 == 0 && temp3_dC % 20 == 0 && temp_bmp_dC % 20 == 0);Satisfeita;Pendente
+RESET_SAFE;RESET_SAFE-16;RF power domain;A[] (comm_tx_power == TX_POWER_LOW || comm_tx_power == TX_POWER_HIGH);Satisfeita;Pendente
+RESET_SAFE;RESET_SAFE-17;Mode mirror after initialization/reset;A[] (mission_mode == M_INITIALIZATION imply OBDH.INITIALIZATION);Satisfeita;Pendente

@@ -1,0 +1,12 @@
+HAB OBDH 5.8.1 - CORRECAO DA REGRESSAO DE RESET
+1. Extraia o pacote inteiro e execute Executar_Verificacao_5.8.1.bat.
+2. Se solicitado, selecione verifyta.exe.
+3. Envie Resultados_*/Resultados_5.8.1.csv e logs de falhas.
+
+Resultado observado na 5.8: 308/313, cinco falhas no REG_562_RESET_TEST.
+Correcao: autotransicao SDCARD.AVAILABLE -> AVAILABLE com sd_init?
+e update sd_available = true, sd_write_ok = false, como ja utilizado
+na versao 5.7. Nenhuma query foi modificada. Os outros 18 modelos
+sao identicos byte a byte aos da 5.8. O manifesto registra os hashes
+anteriores e atuais. Os resultados da 5.8.1 estao pendentes de verifyta.
+O modelo corrigido nao deve ser confundido com a baseline historica 5.6.2.

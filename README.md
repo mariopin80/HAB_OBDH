@@ -1,42 +1,21 @@
-# HAB OBDH — SAIRUS
+# HAB OBDH — SAIRUS | v5.0 research baseline
 
-[Leia em português](README.pt-BR.md)
+[Português](README.pt-BR.md)
 
-Arduino flight software for the high-altitude balloon on-board computer (OBC/OBDH) developed at **IFSP, Boituva campus**, by Prof. Mario Pin. It acquires GPS, temperature, barometric and power measurements, records them to an SD card and sends binary telemetry over an Ebyte E32 radio.
+Experimental modular firmware and formal-model archive for the IFSP Boituva high-altitude balloon OBDH. Public release label **v5.0** identifies the frozen research package; the original firmware identifier remains **6.0.0-alpha.2**, and the formal baseline is **UPPAAL 5.8.1** (19 scenario models). **Not qualified for flight.** Previous flight releases remain unchanged: [SAIRUS I v1.10](https://github.com/mariopin80/HAB_OBDH/releases/tag/v1.10), [SAIRUS II v2.7](https://github.com/mariopin80/HAB_OBDH/releases/tag/v2.7).
 
-## Flight versions
+## Start here
 
-| Mission | Firmware |
-| --- | --- |
-| SAIRUS I | [v1.10](https://github.com/mariopin80/HAB_OBDH/releases/tag/v1.10) |
-| SAIRUS II | [v2.7](https://github.com/mariopin80/HAB_OBDH/releases/tag/v2.7) |
+- [Engineering report (Portuguese)](docs/ENGINEERING_REPORT.pt-BR.md): decisions, model evolution, architecture, abstraction, regression, implementation, traceability and threats to validity.
+- [Original implementation notes](docs/IMPLEMENTATION_ORIGINAL.pt-BR.md): hardware, dependencies and compatibility. The original notes predate the final Arduino compilation; see the engineering report for observed memory results.
+- `HAB_OBDH/`: unmodified modular source; open `HAB_OBDH/HAB_OBDH.ino` in Arduino IDE. External 3.3 V AREF requires suitably prepared hardware.
+- `formal/history/`: intermediate XMLs; `formal/campaigns/`: full verification campaigns, matrices, manifests and scripts. Use the 5.8.1 audit package for the final formal baseline; earlier models are historical only.
+- `archive/`: original input sketch and ZIPs; `evidence/`: original 5.8 CSV, redacted execution screenshots, compilation screenshots and reproduced host-test log; `tests/`: C++11 tests and mocks.
 
-Versions v3.0, v3.1 and v4.0 are experimental post-flight developments. The headers of v3.1 and v4.0 record their hardware test status as untested.
+## Verification status
 
-## Version history
+The recorded 5.8 run satisfied 308/313 queries; five failed in the SD reset scenario. The corrected 5.8.1 campaign was reported and shown in a screenshot as 313/313 satisfied, zero failures/inconclusive and exit code 0. The detailed final CSV was not recovered; the original matrix is preserved without changing its pending entries. All 19 final XML SHA-256 hashes and the 313-query count were checked during consolidation. The host tests were rerun: 14 PASS groups. The Arduino Uno compiler screenshot shows 30,252 B Flash and 1,312 B global SRAM. UPPAAL and AVR compilation were not rerun during consolidation. Hardware integration, model–firmware conformance and flight validation remain pending. No claim of complete correctness or AI productivity improvement is made.
 
-The 23 sketches recovered from the original archive are available in [Releases](https://github.com/mariopin80/HAB_OBDH/releases). Each entry in the [changelog](CHANGELOG.md) identifies the original filename, links to the source and compares it with the preceding version. The Git history was reconstructed from the archived files. Dates in the changelog come from the sketch headers.
+## Reproduction
 
-The version labels follow the archived filenames. The initial sketch gained a version header and the labels in v1.5, v1.7b and v3.1 were corrected. The rest of each sketch was verified byte for byte against the archive.
-
-## Open a sketch
-
-Download **Source code (zip)** from the release you want, extract it and open `HAB_OBDH/HAB_OBDH.ino` in the Arduino IDE. Use the Arduino board and core for the target OBDH hardware. The sketch on `main` is the v4.0 development version.
-
-The sketches use `SoftwareSerial`, `TinyGPS`, the `EBYTE.h` E32 library, `OneWire`, `DallasTemperature`, `Adafruit_BMP085` and `SdFat`. Install `LowPower` for v1.7b, v1.8, v1.9 and v2.6 onward. v3.0 onward also uses the AVR core's `<avr/wdt.h>`. The v2.0.0 through v2.1 source names SdFat 2.1.0. For the E32, use the library that provides the archived sketch's `EBYTE` class and `SendStruct()` API.
-
-## Connections in the flight sketches
-
-Pin directions refer to the OBDH. Both serial links start at 9600 baud.
-
-| Signal | v1.10 | v2.7 |
-| --- | --- | --- |
-| E32 serial RX / TX | D7 / D6 | D7 / D6 |
-| E32 M0 / M1 | D4 / D5 | D4 / D5 |
-| GPS serial RX / TX | D8 / D9 | D8 / D9 |
-| OneWire temperature data | D3 | D3 |
-| SD SPI chip select | D10 | D10 |
-| Battery sense | A0 | A1 |
-| Solar panel sense | A1 | A0 |
-
-The v2.7 sketch selects `analogReference(EXTERNAL)` and records a 3.3 V external reference for its hardware. The analog values are stored in ADC counts. The SD log is written to `teste3.txt`. The radio sends the raw `DATA` struct, so the receiver needs the field layout of the corresponding firmware version.
+In `formal/campaigns/HAB_OBDH_5.8.1_auditoria/HAB_OBDH_5.8.1_auditoria/` run `Executar_Verificacao_5.8.1.bat` on Windows with a licensed UPPAAL `verifyta.exe`. Archive fresh output and version details. Run `bash tests/run_tests.sh` with g++ on Linux/WSL. For AVR compilation, use the original dependency list and record core/library versions. See the report for limitations and planned HIL tests.

@@ -1,0 +1,4 @@
+XML files parsed: 82 (including historical duplicates)
+Final scenario manifest: 19/19 SHA-256 matched
+Final scenario query count: 313
+UPPAAL verifier not executed during consolidation.

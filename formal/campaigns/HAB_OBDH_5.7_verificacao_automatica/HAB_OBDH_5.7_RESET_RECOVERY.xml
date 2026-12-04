@@ -1,0 +1,1158 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<!DOCTYPE nta PUBLIC "-//Uppaal Team//DTD Flat System 1.6//EN" "http://www.it.uu.se/research/group/darts/uppaal/flat-1_6.dtd">
+<nta>
+  <declaration>/******** VERSION 5.7 - CONTROLLED FAULT AND RESET SCENARIOS ********/
+const int NOMINAL=0, ENERGY=1, GNSS_FAILURE=2, RESET_TEST=3, NIGHT_RESUME=4, SD_FAILURE=5;
+const int RESET_PRELAUNCH=6, RESET_CLIMB=7, RESET_DESCENT=8, RESET_LANDED=9, RESET_NIGHT=10, RESET_SAFE=11, RESET_RECOVERY=12, EPS_GNSS=13, CONTEXT_CORRUPT=14, ENERGY_OSCILLATION=15;
+const int TEST_CASE = RESET_RECOVERY; // Select exactly one scenario, then verify its queries.
+clock t_second, t_eps, t_gnss;
+const int END_TIME = 52200; // 20:30 UTC to 11:00 UTC next day.
+int[0,END_TIME] mission_seconds = 0;
+bool env_night = TEST_CASE == NIGHT_RESUME;
+bool gnss_night = false;
+bool night = false;
+bool reset_done = false;
+broadcast chan system_reset;
+/******** SYSTEM CONSTANTS ********/
+
+const int VBAT_MIN = 390;
+const int VBAT_RECOVERY = 401;
+const int MIN_SATELLITES = 4;
+
+const int NIGHT_START = 21;
+const int NIGHT_END = 11;
+
+const int SLEEP_NORMAL = 4;
+const int SLEEP_LANDED = 8;
+
+const int TX_CLIMB_LOW = 60;
+const int TX_CLIMB_HIGH = 600;
+const int TX_DESCENT = 30;
+const int TX_LANDED = 300;
+const int TX_SAFE = 600;
+
+/******** MISSION PHASE IDENTIFIERS ********/
+
+const int P_UNKNOWN = 0;
+const int P_PRELAUNCH = 1;
+const int P_CLIMB = 2;
+const int P_DESCENT = 3;
+const int P_LANDED = 4;
+
+/******** EPS DATA ********/
+
+int[0,1023] vbat = 0;
+bool eps_valid = false;
+
+/******** GNSS DATA ********/
+
+int[0,5] satellites = 0;
+bool gnss_valid = false;
+bool time_valid = false;
+
+/******** SYSTEM STATUS ********/
+
+bool init_done = false;
+bool new_mission = true; // Cold-start; RESET_TEST injects one subsequent reset.
+bool critical_fault = false;
+bool recovery_ready = false;
+
+/******** MISSION EVENTS ********/
+
+bool launch_detected = false;
+bool descent_detected = false;
+bool landing_detected = false;
+
+/******** MISSION CONTEXT ********/
+
+int[0,4] last_phase = P_UNKNOWN;
+int[0,4] detected_phase = P_UNKNOWN;
+
+
+/******** PERSISTENT CONTEXT AND TEST OBSERVERS ********/
+// Abstract atomic NVM record; nv_valid abstracts integrity check, not actual CRC.
+bool nv_valid = false;
+bool context_corrupt = false;
+int[0,4] nv_phase = P_UNKNOWN;
+int[-500,45000] nv_launch_m = 0, nv_max_m = 0;
+bool nv_launch_valid = false, nv_max_valid = false;
+int[0,4] phase_before_reset = P_UNKNOWN;
+int[0,7] reset_origin = 0;
+bool safe_after_reset = false, recovery_after_reset = false;
+bool resumed_after_reset = false;
+int[0,7] resumed_mode = 0;
+bool combined_seen = false;
+bool tx_after_reset = false;
+
+/******** VERSION 5.4 - SUBSYSTEM INTERFACES ********/
+// Interfaces retained from 5.4; executable handshakes added in 5.5. Time in seconds in 5.6.
+// Provider values and OBDH samples are distinct. Initial zeros are placeholders,
+// not measurements. Validity flags must be set when acquisition is modeled.
+
+/******** EPS: ANALOG INPUTS ********/
+// Provider signals: A1 (battery), A0 (solar panel), 10-bit ADC equivalent.
+int[0,1023] eps_vbat_adc = 410; // Representative initial supply.
+int[0,1023] eps_vpv_adc = 0;
+// OBDH samples: vbat and eps_valid already declared above.
+int[0,1023] vpv = 0;
+// No communication channel: the OBDH samples the analog inputs.
+
+/******** GNSS: UART DATA ********/
+// Provider values. Position and UTC validity are independent.
+// GNSS altitude is signed, in metres, sampled on a 20 m grid.
+// Raw coordinates/date/course/HDOP are payload details, not control inputs here.
+int[0,5] gnss_satellites = 0;
+int[-500,45000] gnss_altitude_m = 0;
+bool gnss_position_valid = false;
+bool gnss_utc_valid = false;
+// UART data publication; a sleeping OBDH need not receive a broadcast.
+broadcast chan gnss_data;
+// OBDH samples: satellites, hour, gnss_valid, time_valid already declared.
+int[-500,45000] altitude_m = 0;
+// Saturating ages in seconds, 60 = stale/unknown sentinel for this abstraction.
+// Separate ages prevent UTC validity from depending on position validity.
+const int AGE_LIMIT = 60;
+int[0,AGE_LIMIT] gnss_age_s = AGE_LIMIT;
+int[0,AGE_LIMIT] utc_age_s = AGE_LIMIT;
+// Derived by OBDH, not supplied as flight-phase events by GNSS.
+int[-20000,20000] vertical_speed_cms = 0;
+int[-500,45000] launch_altitude_m = 0;
+int[-500,45000] max_altitude_m = 0;
+bool launch_altitude_valid = false;
+bool max_altitude_valid = false;
+
+/******** COMM: UART AND MODE CONTROL ********/
+// Power selection belongs to OBDH; no extra transceiver locations.
+const int TX_POWER_LOW = 20;
+const int TX_POWER_HIGH = 30;
+int[20,30] comm_tx_power = TX_POWER_LOW;
+// Atomic abstract transfer, not proof of RF delivery.
+chan comm_tx;
+// Reserved for future receive processing; v4.0 has no application RX handler.
+broadcast chan comm_rx;
+// Payload abstracted: no bit-level LoRa or packet structure here.
+
+/******** SENSORS: ONEWIRE AND I2C ********/
+// Three external temperatures plus BMP180 temperature (0.1 deg C).
+// Bounds are modeling choices, not calibrated hardware limits.
+int[-1000,1500] temp1_dC = 0;
+int[-1000,1500] temp2_dC = 0;
+int[-1000,1500] temp3_dC = 0;
+int[-1000,1500] temp_bmp_dC = 0;
+// readPressure() in original firmware returns Pa (not kPa).
+int[0,120000] pressure_pa = 0;
+int[-500,45000] baro_altitude_m = 0;
+bool temp1_valid = false;
+bool temp2_valid = false;
+bool temp3_valid = false;
+bool barometer_valid = false;
+// OBDH initiates reads; result sampled on the abstract transaction.
+chan temperature_read;
+chan barometer_read;
+
+/******** SDCARD: SPI ********/
+// Availability and result of the last attempted operation are different.
+bool sd_available = false;
+bool sd_write_ok = false;
+chan sd_init;
+chan sd_write;
+// A failed write must not indefinitely block the OBDH; model this in 5.5.
+
+/******** ENVIRONMENT: EXTERNAL PHYSICS ********/
+// True mission phase, never used directly as an OBDH transition guard.
+int[P_PRELAUNCH,P_LANDED] env_phase = P_PRELAUNCH;
+int[-500,45000] env_altitude_m = 600;
+int[-20000,20000] env_vertical_speed_cms = 0;
+bool env_solar_available = TEST_CASE != NIGHT_RESUME;
+// Day/night changes on scheduled UTC search-window boundaries.
+
+/******** VERSION 5.6 - TIME BASE (1 unit = 1 second) ********/
+const int INIT_TIME = 2;       // rounded abstraction of setup; not WCET
+const int GNSS_WINDOW = 2;     // smartdelay(2000)
+const int GNSS_PERIOD = 2;     // assumed NMEA publication period
+const int EPS_PERIOD = 10;     // abstract supply variation interval
+const int TEMP_MAX = 1, BARO_MAX = 1, SD_MAX = 1, TX_MAX = 1;
+// Peripheral operations: fixed 1 s abstractions, not measured WCETs.
+const int LAUNCH_CONFIRM = 10, DESCENT_CONFIRM = 15, LAND_CONFIRM = 60;
+const int RECOVERY_CONFIRM = 30, SAMPLE_GAP = 15;
+const int MAX_ELAPSED = 600;
+int[0,MAX_ELAPSED] tx_elapsed = 0;
+int[0,MAX_ELAPSED] high_elapsed = 0;
+int[0,AGE_LIMIT] energy_good_s = 0;
+int[0,AGE_LIMIT] sample_elapsed_s = AGE_LIMIT;
+int[0,LAND_CONFIRM] launch_good_s = 0, descent_good_s = 0, land_good_s = 0;
+bool gnss_frame_seen = false;
+// Deterministic flight profile and controlled boundary/fault scenarios.
+const int GROUND_DURATION = 120, ASCENT_DURATION = 600, DESCENT_DURATION = 300;
+int[0,ASCENT_DURATION] phase_seconds = 0;
+
+int cap(int a, int b) { return a &lt; b ? a : b; }
+void tick_second() {
+    tx_elapsed = cap(tx_elapsed + 1, MAX_ELAPSED);
+    high_elapsed = cap(high_elapsed + 1, MAX_ELAPSED);
+    sample_elapsed_s = cap(sample_elapsed_s + 1, AGE_LIMIT);
+    gnss_age_s = cap(gnss_age_s + 1, AGE_LIMIT);
+    utc_age_s = cap(utc_age_s + 1, AGE_LIMIT);
+    if (gnss_age_s &gt;= AGE_LIMIT) gnss_valid = false;
+    if (utc_age_s &gt;= AGE_LIMIT) time_valid = false;
+    if (sample_elapsed_s &gt; SAMPLE_GAP) {
+        launch_good_s = 0; descent_good_s = 0; land_good_s = 0;
+        launch_detected = false; descent_detected = false; landing_detected = false;
+    }
+    if (eps_valid &amp;&amp; vbat &gt; VBAT_RECOVERY &amp;&amp; !critical_fault)
+        energy_good_s = cap(energy_good_s + 1, AGE_LIMIT);
+    else energy_good_s = 0;
+    if (mission_seconds &lt; END_TIME) mission_seconds++;
+    // Only the search-window category is exposed; elapsed time drives scheduled events.
+    env_night = TEST_CASE == NIGHT_RESUME ? mission_seconds &lt; 1800 :
+                (mission_seconds &gt;= 1800 &amp;&amp; mission_seconds &lt; END_TIME);
+    env_solar_available = !env_night;
+}
+
+/******** AUXILIARY FUNCTIONS ********/
+
+bool critical()
+{
+    return !eps_valid ||
+           vbat &lt;= VBAT_MIN ||
+           critical_fault;
+}
+
+bool energy_recovered()
+{
+    return eps_valid &amp;&amp;
+           vbat &gt; VBAT_RECOVERY;
+}
+
+bool night_period()
+{
+    return time_valid &amp;&amp;
+           night;
+}
+
+bool gnss_available()
+{
+    return gnss_valid &amp;&amp;
+           gnss_age_s &lt; AGE_LIMIT &amp;&amp;
+           satellites &gt;= MIN_SATELLITES;
+}
+
+bool recovery_allowed() {
+    return energy_recovered() &amp;&amp; !critical_fault &amp;&amp; recovery_ready &amp;&amp;
+           energy_good_s &gt;= RECOVERY_CONFIRM &amp;&amp;
+           !(last_phase == P_LANDED &amp;&amp; (!time_valid || night_period()));
+}
+
+bool phase_allowed(int phase)
+{
+    return !critical() &amp;&amp;
+           detected_phase == phase &amp;&amp;
+           phase &gt;= last_phase &amp;&amp;
+           (phase != P_LANDED || last_phase == P_LANDED || gnss_available());
+}
+
+/******** VERSION 5.5 REVISION - SEQUENTIAL TASK CONTROL ********/
+// Mission location mirrored for the sequential task controller only.
+const int M_INITIALIZATION=0, M_PRELAUNCH=1, M_CLIMB=2, M_DESCENT=3,
+          M_LANDED=4, M_SAFE=5, M_RECOVERY=6, M_NIGHT=7;
+int[0,7] mission_mode = M_INITIALIZATION;
+int[0,7] cycle_mode = M_INITIALIZATION;
+// One broadcast per cycle: an enabled OBDH edge must take part.
+broadcast chan evaluate_mission;
+bool beacon_due = false; // Derived from elapsed seconds, never selected nondeterministically.
+bool tx_seen = false;
+bool tx_after_sd_failure = false;
+bool tx_in_night = false; // Abstract transfer, not RF acknowledgement.
+
+void sample_eps() {
+    vbat = eps_vbat_adc; vpv = eps_vpv_adc; eps_valid = true;
+    if (TEST_CASE == EPS_GNSS &amp;&amp; vbat &lt;= VBAT_MIN &amp;&amp; !gnss_position_valid) combined_seen = true;
+    if (!energy_recovered() || critical_fault) energy_good_s = 0;
+}
+
+int satellite_sample() {
+    if (TEST_CASE == EPS_GNSS &amp;&amp; mission_seconds &gt;= 190 &amp;&amp; mission_seconds &lt; 360) return 3;
+    if (TEST_CASE != GNSS_FAILURE) return 5;
+    if (mission_seconds &gt;= 180 &amp;&amp; mission_seconds &lt; 220) return 3;
+    if (mission_seconds &gt;= 220 &amp;&amp; mission_seconds &lt; 240) return 0;
+    if (mission_seconds &gt;= 240 &amp;&amp; mission_seconds &lt; 270) return 4;
+    return 5;
+}
+bool position_ok() { return satellite_sample() &gt;= MIN_SATELLITES; }
+bool utc_ok() { return !(TEST_CASE == GNSS_FAILURE &amp;&amp; mission_seconds &gt;= 205 &amp;&amp; mission_seconds &lt; 250); }
+void publish_gnss(bool fix, bool utc) {
+    gnss_position_valid = fix;
+    gnss_utc_valid = utc;
+    gnss_satellites = satellite_sample();
+    gnss_altitude_m = fix ? env_altitude_m : 0;
+    gnss_night = env_night;
+}
+int velocity_bin(int delta, int dt) {
+    int v = delta * 100 / dt;
+    if (v &gt;= 20000) return 20000;
+    if (v &lt;= -20000) return -20000;
+    if (v &gt;= 0) return ((v + 500) / 1000) * 1000;
+    return -(((-v + 500) / 1000) * 1000);
+}
+
+// Snapshot at confirmed phase changes and sample checkpoints; abstract atomic write.
+void persist_context() {
+    if (!context_corrupt) {
+        nv_phase = last_phase;
+        nv_launch_m = launch_altitude_m; nv_max_m = max_altitude_m;
+        nv_launch_valid = launch_altitude_valid; nv_max_valid = max_altitude_valid;
+        nv_valid = last_phase != P_UNKNOWN;
+    }
+}
+
+// Evidence accumulated across consecutive valid samples; not continuous proof.
+// The OBDH never reads env_phase or the true altitude directly.
+void sample_gnss() {
+    bool old_valid = gnss_available();
+    int[0,AGE_LIMIT] dt = sample_elapsed_s;
+    bool pair_valid = old_valid &amp;&amp; gnss_frame_seen &amp;&amp; gnss_position_valid &amp;&amp;
+                      gnss_satellites &gt;= MIN_SATELLITES &amp;&amp; dt &gt; 0 &amp;&amp; dt &lt;= SAMPLE_GAP;
+    bool rising = false, falling = false, stable = false;
+    int[-45500,45500] delta = 0;
+    if (pair_valid) {
+        delta = gnss_altitude_m - altitude_m;
+        vertical_speed_cms = velocity_bin(delta, dt);
+        rising = delta * 100 &gt; 100 * dt;
+        falling = delta * 100 &lt;= -100 * dt;
+        stable = delta * 100 &gt;= -50 * dt &amp;&amp; delta * 100 &lt;= 50 * dt;
+    } else vertical_speed_cms = 0;
+    satellites = gnss_frame_seen ? gnss_satellites : 0;
+    gnss_valid = gnss_frame_seen &amp;&amp; gnss_position_valid;
+    gnss_age_s = gnss_valid ? 0 : AGE_LIMIT;
+    time_valid = gnss_frame_seen &amp;&amp; gnss_utc_valid;
+    utc_age_s = time_valid ? 0 : AGE_LIMIT;
+    if (time_valid) night = gnss_night;
+    sample_elapsed_s = 0;
+    launch_detected = false; descent_detected = false; landing_detected = false;
+    detected_phase = P_UNKNOWN;
+    if (last_phase == P_LANDED) detected_phase = P_LANDED;
+    if (gnss_available()) {
+        altitude_m = gnss_altitude_m;
+        if (!launch_altitude_valid &amp;&amp; last_phase == P_PRELAUNCH) {
+            launch_altitude_m = altitude_m; launch_altitude_valid = true;
+        }
+        if (!max_altitude_valid || altitude_m &gt; max_altitude_m) {
+            max_altitude_m = altitude_m; max_altitude_valid = true;
+        }
+        launch_good_s = pair_valid &amp;&amp; rising &amp;&amp; launch_altitude_valid &amp;&amp; altitude_m &gt;= launch_altitude_m + 50 ? cap(launch_good_s + dt, LAND_CONFIRM) : 0;
+        descent_good_s = pair_valid &amp;&amp; falling &amp;&amp; max_altitude_valid &amp;&amp; altitude_m + 100 &lt;= max_altitude_m ? cap(descent_good_s + dt, LAND_CONFIRM) : 0;
+        land_good_s = pair_valid &amp;&amp; stable &amp;&amp; last_phase &gt;= P_CLIMB &amp;&amp;
+            (last_phase &gt;= P_DESCENT || (max_altitude_valid &amp;&amp; altitude_m + 100 &lt;= max_altitude_m)) ? cap(land_good_s + dt, LAND_CONFIRM) : 0;
+        launch_detected = launch_good_s &gt;= LAUNCH_CONFIRM;
+        descent_detected = descent_good_s &gt;= DESCENT_CONFIRM;
+        landing_detected = land_good_s &gt;= LAND_CONFIRM;
+        if (last_phase != P_LANDED) {
+            if (landing_detected) detected_phase = P_LANDED;
+            else if (descent_detected || (last_phase == P_DESCENT &amp;&amp; falling)) detected_phase = P_DESCENT;
+            else if (last_phase &lt;= P_CLIMB &amp;&amp; (launch_detected || (last_phase == P_CLIMB &amp;&amp; rising))) detected_phase = P_CLIMB;
+            else if (last_phase &lt;= P_PRELAUNCH &amp;&amp; stable &amp;&amp; launch_altitude_valid &amp;&amp; altitude_m &lt;= launch_altitude_m + 10) detected_phase = P_PRELAUNCH;
+        }
+    } else { launch_good_s = 0; descent_good_s = 0; land_good_s = 0; }
+    persist_context();
+}
+
+bool safe_beacon_allowed() {
+    // Conservative provisional inhibit: no post-landing beacon during night or unknown UTC.
+    return eps_valid &amp;&amp; vbat &gt; VBAT_MIN &amp;&amp; !critical_fault &amp;&amp;
+           (last_phase != P_LANDED || (time_valid &amp;&amp; !night_period()));
+}
+
+// Mission guards: short labels keep the original OBDH diagram readable.
+bool start_ok() {
+    return init_done &amp;&amp; new_mission &amp;&amp; last_phase == P_UNKNOWN &amp;&amp; !critical();
+}
+bool launch_ok() { return !critical() &amp;&amp; gnss_available() &amp;&amp; launch_detected; }
+bool descent_ok() { return !critical() &amp;&amp; gnss_available() &amp;&amp; descent_detected; }
+bool landing_ok() { return !critical() &amp;&amp; gnss_available() &amp;&amp; landing_detected; }
+bool enter_night() { return !critical() &amp;&amp; night_period(); }
+bool leave_night() { return critical() || (time_valid &amp;&amp; !night_period()); }
+bool start_safe() { return init_done &amp;&amp; !start_ok(); }
+
+void enter_mode(int m) {
+    mission_mode = m;
+    tx_elapsed = 0; high_elapsed = 0;
+    if (m == M_SAFE) energy_good_s = 0;
+    if (m &gt;= M_PRELAUNCH &amp;&amp; m &lt;= M_LANDED) { last_phase = m; new_mission = false; }
+    if (m == M_RECOVERY) detected_phase = P_UNKNOWN;
+    if (reset_done &amp;&amp; m == M_SAFE) safe_after_reset = true;
+    if (reset_done &amp;&amp; m == M_RECOVERY) recovery_after_reset = true;
+    if (reset_done &amp;&amp; recovery_after_reset &amp;&amp; !resumed_after_reset &amp;&amp; m &gt;= M_PRELAUNCH &amp;&amp; m &lt;= M_LANDED) {
+        resumed_after_reset = true; resumed_mode = m;
+    }
+    persist_context();
+}
+
+bool read_gnss_now() {
+    return cycle_mode != M_INITIALIZATION &amp;&amp;
+           (!critical() || (cycle_mode == M_SAFE &amp;&amp; vbat &gt; VBAT_MIN));
+}
+bool read_sensors_now() {
+    return cycle_mode == M_PRELAUNCH || cycle_mode == M_CLIMB ||
+           cycle_mode == M_DESCENT || cycle_mode == M_LANDED ||
+           cycle_mode == M_NIGHT || (cycle_mode == M_SAFE &amp;&amp; beacon_due);
+}
+bool store_now() {
+    return cycle_mode == M_CLIMB || cycle_mode == M_DESCENT || cycle_mode == M_NIGHT;
+}
+bool transmit_now() {
+    if (mission_mode != cycle_mode || critical()) return false;
+    if (mission_mode == M_PRELAUNCH) return true;
+    if (mission_mode == M_CLIMB) return tx_elapsed &gt;= TX_CLIMB_LOW || high_elapsed &gt;= TX_CLIMB_HIGH;
+    if (mission_mode == M_DESCENT) return tx_elapsed &gt;= TX_DESCENT;
+    if (mission_mode == M_LANDED) return tx_elapsed &gt;= TX_LANDED &amp;&amp; time_valid &amp;&amp; !night_period();
+    if (mission_mode == M_SAFE) return tx_elapsed &gt;= TX_SAFE &amp;&amp; safe_beacon_allowed();
+    return false;
+}
+void choose_power() {
+    if (mission_mode == M_DESCENT || mission_mode == M_LANDED ||
+        (mission_mode == M_CLIMB &amp;&amp; high_elapsed &gt;= TX_CLIMB_HIGH))
+        comm_tx_power = TX_POWER_HIGH;
+    else comm_tx_power = TX_POWER_LOW;
+    tx_elapsed = 0;
+    if (comm_tx_power == TX_POWER_HIGH) high_elapsed = 0;
+}
+
+int[ SLEEP_NORMAL, SLEEP_LANDED ] sleep_limit = SLEEP_NORMAL;
+void begin_cycle() {
+    cycle_mode = mission_mode;
+    beacon_due = (cycle_mode == M_SAFE &amp;&amp; tx_elapsed &gt;= TX_SAFE);
+    sample_eps();
+}
+
+void env_tick() {
+    tick_second();
+    if (env_phase != P_LANDED) phase_seconds++;
+    if (env_phase == P_CLIMB &amp;&amp; phase_seconds % 2 == 0) env_altitude_m += 20;
+    if (env_phase == P_DESCENT) env_altitude_m -= 20;
+}
+void env_next(int phase) {
+    tick_second();
+    if (env_phase == P_CLIMB) env_altitude_m += 20;
+    if (env_phase == P_DESCENT) env_altitude_m -= 20;
+    phase_seconds = 0; env_phase = phase;
+    if (phase == P_CLIMB) { env_vertical_speed_cms = 1000; }
+    else if (phase == P_DESCENT) { env_vertical_speed_cms = -2000; }
+    else { env_vertical_speed_cms = 0; }
+}
+int battery_sample() {
+    if (TEST_CASE == RESET_SAFE || TEST_CASE == RESET_RECOVERY || TEST_CASE == EPS_GNSS) {
+        if (mission_seconds &gt;= 200 &amp;&amp; mission_seconds &lt; 300) return 390;
+        return 410;
+    }
+    if (TEST_CASE == ENERGY_OSCILLATION) {
+        if (mission_seconds &lt; 200) return 410;
+        if (mission_seconds &lt; 250) return (mission_seconds / 10) % 2 == 0 ? 390 : 391;
+        if (mission_seconds &lt; 360) return (mission_seconds / 10) % 2 == 0 ? 402 : 401;
+        return 410;
+    }
+    return 410;
+}
+int solar_sample() {
+    if (!env_solar_available) return 0;
+    if (TEST_CASE != ENERGY) return 512;
+    if (mission_seconds &lt; 210) return 512;
+    if (mission_seconds &lt; 260) return 1;
+    if (mission_seconds &lt; 270) return 2;
+    if (mission_seconds &lt; 290) return 0;
+    if (mission_seconds &lt; 350) return 256;
+    if (mission_seconds &lt; 430) return 768;
+    if (mission_seconds &lt; 460) return 1023;
+    return 512;
+}
+int temperature_sample() { return 200 - 20 * cap((env_altitude_m - 600) / 200, 30); }
+void eps_update() { eps_vbat_adc = battery_sample(); eps_vpv_adc = solar_sample(); }
+// A single controlled reset during descent, not a watchdog timing model.
+bool reset_requested() { return !reset_done &amp;&amp; mission_mode == M_RECOVERY &amp;&amp; mission_seconds &gt;= 0; }
+void reset_obc() {
+    reset_origin = mission_mode; phase_before_reset = last_phase;
+    reset_done = true;
+    if (TEST_CASE == CONTEXT_CORRUPT) { nv_valid = false; context_corrupt = true; }
+    mission_mode = M_INITIALIZATION; cycle_mode = M_INITIALIZATION;
+    init_done = false; new_mission = false; eps_valid = false; recovery_ready = false;
+    vbat = 0; vpv = 0; satellites = 0; altitude_m = 0; vertical_speed_cms = 0;
+    gnss_valid = false; time_valid = false; night = false; gnss_frame_seen = false;
+    gnss_age_s = AGE_LIMIT; utc_age_s = AGE_LIMIT; sample_elapsed_s = AGE_LIMIT;
+    launch_good_s = 0; descent_good_s = 0; land_good_s = 0;
+    launch_detected = false; descent_detected = false; landing_detected = false;
+    detected_phase = P_UNKNOWN; energy_good_s = 0; tx_elapsed = 0; high_elapsed = 0;
+    last_phase = P_UNKNOWN; launch_altitude_valid = false; max_altitude_valid = false;
+    launch_altitude_m = 0; max_altitude_m = 0;
+    // Invalid record is quarantined: never infer prelaunch or transmit from unknown context.
+    critical_fault = !nv_valid;
+    if (nv_valid) {
+        last_phase = nv_phase; launch_altitude_m = nv_launch_m; max_altitude_m = nv_max_m;
+        launch_altitude_valid = nv_launch_valid; max_altitude_valid = nv_max_valid;
+    }
+}
+</declaration>
+  <template>
+    <name x="5" y="5">OBDH</name>
+    <location id="id0" x="76" y="-238">
+      <name x="85" y="-229">INITIALIZATION</name>
+    </location>
+    <location id="id1" x="76" y="-110">
+      <name x="85" y="-102">PRELAUNCH</name>
+    </location>
+    <location id="id2" x="76" y="25">
+      <name x="85" y="34">CLIMB</name>
+    </location>
+    <location id="id3" x="76" y="153">
+      <name x="85" y="161">DESCENT</name>
+    </location>
+    <location id="id4" x="76" y="280">
+      <name x="85" y="289">LANDED</name>
+    </location>
+    <location id="id5" x="603" y="280">
+      <name x="595" y="297">SAFE</name>
+    </location>
+    <location id="id6" x="-297" y="-110">
+      <name x="-331" y="-144">RECOVERY</name>
+    </location>
+    <location id="id7" x="76" y="357">
+      <name x="85" y="365">NIGHT</name>
+    </location>
+    <init ref="id0"/>
+    <transition id="id8">
+      <source ref="id7"/>
+      <target ref="id5"/>
+      <label kind="guard" x="325" y="309">leave_night()</label>
+      <label kind="synchronisation" x="325" y="326">evaluate_mission?</label>
+      <label kind="assignment" x="325" y="343">enter_mode(M_SAFE)</label>
+      <nail x="561" y="357"/>
+    </transition>
+    <transition id="id9">
+      <source ref="id4"/>
+      <target ref="id7"/>
+      <label kind="guard" x="90" y="307">enter_night()</label>
+      <label kind="synchronisation" x="90" y="324">evaluate_mission?</label>
+      <label kind="assignment" x="90" y="341">enter_mode(M_NIGHT)</label>
+    </transition>
+    <transition id="id10">
+      <source ref="id0"/>
+      <target ref="id1"/>
+      <label kind="guard" x="100" y="-202">start_ok()</label>
+      <label kind="synchronisation" x="100" y="-185">evaluate_mission?</label>
+      <label kind="assignment" x="100" y="-168">enter_mode(M_PRELAUNCH)</label>
+    </transition>
+    <transition id="id11">
+      <source ref="id1"/>
+      <target ref="id2"/>
+      <label kind="guard" x="100" y="-67">launch_ok()</label>
+      <label kind="synchronisation" x="100" y="-50">evaluate_mission?</label>
+      <label kind="assignment" x="100" y="-33">enter_mode(M_CLIMB)</label>
+    </transition>
+    <transition id="id12">
+      <source ref="id2"/>
+      <target ref="id3"/>
+      <label kind="guard" x="100" y="68">descent_ok()</label>
+      <label kind="synchronisation" x="100" y="85">evaluate_mission?</label>
+      <label kind="assignment" x="100" y="102">enter_mode(M_DESCENT)</label>
+    </transition>
+    <transition id="id13">
+      <source ref="id3"/>
+      <target ref="id4"/>
+      <label kind="guard" x="100" y="195">landing_ok()</label>
+      <label kind="synchronisation" x="100" y="212">evaluate_mission?</label>
+      <label kind="assignment" x="100" y="229">enter_mode(M_LANDED)</label>
+    </transition>
+    <transition id="id14">
+      <source ref="id0"/>
+      <target ref="id5"/>
+      <label kind="guard" x="330" y="-300">start_safe()</label>
+      <label kind="synchronisation" x="330" y="-283">evaluate_mission?</label>
+      <label kind="assignment" x="330" y="-266">enter_mode(M_SAFE)</label>
+      <nail x="578" y="-238"/>
+    </transition>
+    <transition id="id15">
+      <source ref="id1"/>
+      <target ref="id5"/>
+      <label kind="guard" x="387" y="-171">critical()</label>
+      <label kind="synchronisation" x="387" y="-154">evaluate_mission?</label>
+      <label kind="assignment" x="387" y="-137">enter_mode(M_SAFE)</label>
+      <nail x="561" y="-110"/>
+    </transition>
+    <transition id="id16">
+      <source ref="id2"/>
+      <target ref="id5"/>
+      <label kind="guard" x="387" y="-36">critical()</label>
+      <label kind="synchronisation" x="387" y="-19">evaluate_mission?</label>
+      <label kind="assignment" x="387" y="-2">enter_mode(M_SAFE)</label>
+      <nail x="552" y="25"/>
+    </transition>
+    <transition id="id17">
+      <source ref="id3"/>
+      <target ref="id5"/>
+      <label kind="guard" x="387" y="92">critical()</label>
+      <label kind="synchronisation" x="387" y="109">evaluate_mission?</label>
+      <label kind="assignment" x="387" y="126">enter_mode(M_SAFE)</label>
+      <nail x="561" y="153"/>
+    </transition>
+    <transition id="id18">
+      <source ref="id4"/>
+      <target ref="id5"/>
+      <label kind="guard" x="387" y="219">critical()</label>
+      <label kind="synchronisation" x="387" y="236">evaluate_mission?</label>
+      <label kind="assignment" x="387" y="253">enter_mode(M_SAFE)</label>
+    </transition>
+    <transition id="id19">
+      <source ref="id5"/>
+      <target ref="id6"/>
+      <label kind="guard" x="90" y="419">recovery_allowed()</label>
+      <label kind="synchronisation" x="90" y="436">evaluate_mission?</label>
+      <label kind="assignment" x="90" y="453">enter_mode(M_RECOVERY)</label>
+      <nail x="586" y="408"/>
+      <nail x="-297" y="408"/>
+    </transition>
+    <transition id="id20">
+      <source ref="id6"/>
+      <target ref="id1"/>
+      <label kind="guard" x="-230" y="-187">phase_allowed(P_PRELAUNCH)</label>
+      <label kind="synchronisation" x="-230" y="-170">evaluate_mission?</label>
+      <label kind="assignment" x="-230" y="-153">enter_mode(M_PRELAUNCH)</label>
+    </transition>
+    <transition id="id21">
+      <source ref="id6"/>
+      <target ref="id2"/>
+      <label kind="guard" x="-220" y="-51">phase_allowed(P_CLIMB)</label>
+      <label kind="synchronisation" x="-220" y="-34">evaluate_mission?</label>
+      <label kind="assignment" x="-220" y="-17">enter_mode(M_CLIMB)</label>
+      <nail x="-263" y="25"/>
+    </transition>
+    <transition id="id22">
+      <source ref="id6"/>
+      <target ref="id3"/>
+      <label kind="guard" x="-220" y="77">phase_allowed(P_DESCENT)</label>
+      <label kind="synchronisation" x="-220" y="94">evaluate_mission?</label>
+      <label kind="assignment" x="-220" y="111">enter_mode(M_DESCENT)</label>
+      <nail x="-246" y="153"/>
+    </transition>
+    <transition id="id23">
+      <source ref="id6"/>
+      <target ref="id4"/>
+      <label kind="guard" x="-220" y="204">phase_allowed(P_LANDED)</label>
+      <label kind="synchronisation" x="-220" y="221">evaluate_mission?</label>
+      <label kind="assignment" x="-220" y="238">enter_mode(M_LANDED)</label>
+      <nail x="-246" y="280"/>
+    </transition>
+    <transition id="id24">
+      <source ref="id6"/>
+      <target ref="id5"/>
+      <label kind="guard" x="-170" y="350">critical()</label>
+      <label kind="synchronisation" x="-170" y="367">evaluate_mission?</label>
+      <label kind="assignment" x="-170" y="384">enter_mode(M_SAFE)</label>
+      <nail x="-280" y="391"/>
+      <nail x="569" y="391"/>
+    </transition>
+    <transition id="v57_reset_obc">
+      <source ref="id6"/>
+      <target ref="id0"/>
+      <label kind="synchronisation" x="-400" y="-140">system_reset?</label>
+      <nail x="-410" y="-110"/>
+      <nail x="-410" y="-280"/>
+      <nail x="76" y="-280"/>
+    </transition>
+  </template>
+  <template>
+    <name x="5" y="5">EPS</name>
+    <location id="id101" x="0" y="0">
+      <name x="14" y="14">AVAILABLE</name>
+      <label kind="invariant" x="12" y="32">t_eps &lt;= EPS_PERIOD</label>
+    </location>
+    <init ref="id101"/>
+    <transition id="id102">
+      <source ref="id101"/>
+      <target ref="id101"/>
+      <label kind="guard" x="-125" y="-197">t_eps &gt;= EPS_PERIOD &amp;&amp; t_second == 0</label>
+      <label kind="assignment" x="-125" y="-179">eps_update(), t_eps = 0</label>
+      <nail x="-90" y="-70"/>
+      <nail x="-90" y="-145"/>
+      <nail x="90" y="-145"/>
+      <nail x="90" y="-70"/>
+    </transition>
+  </template>
+  <template>
+    <name x="5" y="5">GNSS</name>
+    <location id="id103" x="0" y="0">
+      <name x="14" y="14">INVALID</name>
+      <label kind="invariant" x="12" y="32">t_gnss &lt;= GNSS_PERIOD</label>
+    </location>
+    <location id="id104" x="640" y="0">
+      <name x="654" y="14">VALID</name>
+      <label kind="invariant" x="652" y="32">t_gnss &lt;= GNSS_PERIOD</label>
+    </location>
+    <init ref="id103"/>
+    <transition id="id105">
+      <source ref="id103"/>
+      <target ref="id104"/>
+      <label kind="guard" x="150" y="-177">t_gnss &gt;= GNSS_PERIOD &amp;&amp; t_second == 0 &amp;&amp; t_eps &lt; EPS_PERIOD &amp;&amp; position_ok()</label>
+      <label kind="synchronisation" x="150" y="-159">gnss_data!</label>
+      <label kind="assignment" x="150" y="-141">publish_gnss(true, utc_ok()), t_gnss = 0</label>
+      <nail x="320" y="-105"/>
+    </transition>
+    <transition id="id106">
+      <source ref="id104"/>
+      <target ref="id103"/>
+      <label kind="guard" x="150" y="133">t_gnss &gt;= GNSS_PERIOD &amp;&amp; t_second == 0 &amp;&amp; t_eps &lt; EPS_PERIOD &amp;&amp; !position_ok()</label>
+      <label kind="synchronisation" x="150" y="151">gnss_data!</label>
+      <label kind="assignment" x="150" y="169">publish_gnss(false, utc_ok()), t_gnss = 0</label>
+      <nail x="320" y="105"/>
+    </transition>
+    <transition id="id243">
+      <source ref="id103"/>
+      <target ref="id103"/>
+      <label kind="guard" x="-130" y="243">t_gnss &gt;= GNSS_PERIOD &amp;&amp; t_second == 0 &amp;&amp; t_eps &lt; EPS_PERIOD &amp;&amp; !position_ok()</label>
+      <label kind="synchronisation" x="-130" y="261">gnss_data!</label>
+      <label kind="assignment" x="-130" y="279">publish_gnss(false, utc_ok()), t_gnss = 0</label>
+      <nail x="-80" y="80"/>
+      <nail x="-80" y="210"/>
+      <nail x="80" y="210"/>
+      <nail x="80" y="80"/>
+    </transition>
+    <transition id="id244">
+      <source ref="id104"/>
+      <target ref="id104"/>
+      <label kind="guard" x="510" y="243">t_gnss &gt;= GNSS_PERIOD &amp;&amp; t_second == 0 &amp;&amp; t_eps &lt; EPS_PERIOD &amp;&amp; position_ok()</label>
+      <label kind="synchronisation" x="510" y="261">gnss_data!</label>
+      <label kind="assignment" x="510" y="279">publish_gnss(true, utc_ok()), t_gnss = 0</label>
+      <nail x="560" y="80"/>
+      <nail x="560" y="210"/>
+      <nail x="720" y="210"/>
+      <nail x="720" y="80"/>
+    </transition>
+  </template>
+  <template>
+    <name x="5" y="5">COMM</name>
+    <location id="id107" x="0" y="0">
+      <name x="14" y="14">AVAILABLE</name>
+    </location>
+    <init ref="id107"/>
+    <transition id="id108">
+      <source ref="id107"/>
+      <target ref="id107"/>
+      <label kind="synchronisation" x="-80" y="-185">comm_tx?</label>
+      <label kind="assignment" x="-80" y="-165">tx_seen = true, tx_after_sd_failure = tx_after_sd_failure || !sd_available, tx_in_night = tx_in_night || (last_phase == P_LANDED &amp;&amp; env_night), tx_after_reset = tx_after_reset || reset_done</label>
+      <nail x="-90" y="-70"/>
+      <nail x="-90" y="-145"/>
+      <nail x="90" y="-145"/>
+      <nail x="90" y="-70"/>
+    </transition>
+    <transition id="id109">
+      <source ref="id107"/>
+      <target ref="id107"/>
+      <label kind="guard" x="-80" y="150">false</label>
+      <label kind="synchronisation" x="-80" y="170">comm_rx!</label>
+      <nail x="90" y="70"/>
+      <nail x="90" y="145"/>
+      <nail x="-90" y="145"/>
+      <nail x="-90" y="70"/>
+    </transition>
+  </template>
+  <template>
+    <name x="5" y="5">SENSORS</name>
+    <location id="id110" x="0" y="0">
+      <name x="14" y="14">AVAILABLE</name>
+    </location>
+    <init ref="id110"/>
+    <transition id="id111">
+      <source ref="id110"/>
+      <target ref="id110"/>
+      <label kind="synchronisation" x="-120" y="-210">temperature_read?</label>
+      <label kind="assignment" x="-120" y="-190">temp1_dC = temperature_sample(), temp2_dC = temperature_sample() + 20, temp3_dC = temperature_sample() - 20,
+temp1_valid = true, temp2_valid = true, temp3_valid = true</label>
+      <nail x="-90" y="-70"/>
+      <nail x="-90" y="-145"/>
+      <nail x="90" y="-145"/>
+      <nail x="90" y="-70"/>
+    </transition>
+    <transition id="id112">
+      <source ref="id110"/>
+      <target ref="id110"/>
+      <label kind="synchronisation" x="-120" y="150">barometer_read?</label>
+      <label kind="assignment" x="-120" y="170">temp_bmp_dC = temperature_sample(), pressure_pa = 95000,
+baro_altitude_m = env_altitude_m, barometer_valid = true</label>
+      <nail x="90" y="70"/>
+      <nail x="90" y="145"/>
+      <nail x="-90" y="145"/>
+      <nail x="-90" y="70"/>
+    </transition>
+  </template>
+  <template>
+    <name x="5" y="5">SDCARD</name>
+    <location id="id113" x="0" y="0">
+      <name x="14" y="14">UNAVAILABLE</name>
+    </location>
+    <location id="id114" x="300" y="0">
+      <name x="314" y="14">AVAILABLE</name>
+    </location>
+    <init ref="id113"/>
+    <transition id="id115">
+      <source ref="id113"/>
+      <target ref="id114"/>
+      <label kind="guard" x="70" y="-125">true</label>
+      <label kind="synchronisation" x="70" y="-105">sd_init?</label>
+      <label kind="assignment" x="70" y="-85">sd_available = true, sd_write_ok = false</label>
+      <nail x="150" y="-65"/>
+    </transition>
+    <transition id="id116">
+      <source ref="id114"/>
+      <target ref="id113"/>
+      <label kind="guard" x="70" y="70">TEST_CASE == SD_FAILURE &amp;&amp; mission_seconds &gt;= 300</label>
+      <label kind="synchronisation" x="70" y="70">sd_write?</label>
+      <label kind="assignment" x="70" y="90">sd_available = false, sd_write_ok = false</label>
+      <nail x="150" y="65"/>
+    </transition>
+    <transition id="id117">
+      <source ref="id114"/>
+      <target ref="id114"/>
+      <label kind="guard" x="70" y="-175">!(TEST_CASE == SD_FAILURE &amp;&amp; mission_seconds &gt;= 300)</label>
+      <label kind="synchronisation" x="380" y="-110">sd_write?</label>
+      <label kind="assignment" x="380" y="-90">sd_write_ok = true</label>
+      <nail x="375" y="-70"/>
+      <nail x="450" y="-70"/>
+      <nail x="450" y="70"/>
+      <nail x="375" y="70"/>
+    </transition>
+    <transition id="id245">
+      <source ref="id113"/>
+      <target ref="id113"/>
+      <label kind="guard" x="70" y="90">false</label>
+      <label kind="synchronisation" x="-250" y="-130">sd_init?</label>
+      <label kind="assignment" x="-250" y="-112">sd_available = false, sd_write_ok = false</label>
+      <nail x="-70" y="-60"/>
+      <nail x="-150" y="-100"/>
+      <nail x="-210" y="-60"/>
+      <nail x="-210" y="0"/>
+    </transition>
+    <transition id="id246">
+      <source ref="id113"/>
+      <target ref="id113"/>
+      <label kind="synchronisation" x="-250" y="130">sd_write?</label>
+      <label kind="assignment" x="-250" y="148">sd_available = false, sd_write_ok = false</label>
+      <nail x="-70" y="60"/>
+      <nail x="-150" y="100"/>
+      <nail x="-210" y="60"/>
+      <nail x="-210" y="0"/>
+    </transition>
+    <transition id="v57_sd_reinit">
+      <source ref="id114"/>
+      <target ref="id114"/>
+      <label kind="synchronisation" x="330" y="-90">sd_init?</label>
+      <label kind="assignment" x="330" y="-73">sd_available = true, sd_write_ok = false</label>
+      <nail x="380" y="-40"/>
+      <nail x="380" y="-110"/>
+      <nail x="300" y="-110"/>
+    </transition>
+  </template>
+  <template>
+    <name x="5" y="5">ENVIRONMENT</name>
+    <location id="id94" x="0" y="0">
+      <name x="12" y="12">GROUND</name>
+      <label kind="invariant" x="12" y="32">t_second &lt;= 1</label>
+    </location>
+    <location id="id95" x="0" y="140">
+      <name x="12" y="152">ASCENDING</name>
+      <label kind="invariant" x="12" y="172">t_second &lt;= 1</label>
+    </location>
+    <location id="id96" x="0" y="280">
+      <name x="12" y="292">DESCENDING</name>
+      <label kind="invariant" x="12" y="312">t_second &lt;= 1</label>
+    </location>
+    <location id="id97" x="0" y="420">
+      <name x="12" y="432">LANDED</name>
+      <label kind="invariant" x="12" y="452">t_second &lt;= 1</label>
+    </location>
+    <init ref="id94"/>
+    <transition id="id98">
+      <source ref="id94"/>
+      <target ref="id95"/>
+      <label kind="guard" x="35" y="65">t_second &gt;= 1 &amp;&amp; phase_seconds == GROUND_DURATION - 1</label>
+      <label kind="assignment" x="35" y="83">env_next(P_CLIMB), t_second = 0</label>
+    </transition>
+    <transition id="id99">
+      <source ref="id95"/>
+      <target ref="id96"/>
+      <label kind="guard" x="35" y="205">t_second &gt;= 1 &amp;&amp; phase_seconds == ASCENT_DURATION - 1</label>
+      <label kind="assignment" x="35" y="223">env_next(P_DESCENT), t_second = 0</label>
+    </transition>
+    <transition id="id100">
+      <source ref="id96"/>
+      <target ref="id97"/>
+      <label kind="guard" x="35" y="345">t_second &gt;= 1 &amp;&amp; phase_seconds == DESCENT_DURATION - 1</label>
+      <label kind="assignment" x="35" y="363">env_next(P_LANDED), t_second = 0</label>
+    </transition>
+    <transition id="id247">
+      <source ref="id94"/>
+      <target ref="id94"/>
+      <label kind="guard" x="-465" y="-15">t_second &gt;= 1 &amp;&amp; phase_seconds &lt; GROUND_DURATION - 1</label>
+      <label kind="assignment" x="-465" y="3">env_tick(), t_second = 0</label>
+      <nail x="-65" y="-30"/>
+      <nail x="-160" y="-30"/>
+      <nail x="-160" y="30"/>
+      <nail x="-65" y="30"/>
+    </transition>
+    <transition id="id248">
+      <source ref="id95"/>
+      <target ref="id95"/>
+      <label kind="guard" x="-465" y="125">t_second &gt;= 1 &amp;&amp; phase_seconds &lt; ASCENT_DURATION - 1</label>
+      <label kind="assignment" x="-465" y="143">env_tick(), t_second = 0</label>
+      <nail x="-65" y="110"/>
+      <nail x="-160" y="110"/>
+      <nail x="-160" y="170"/>
+      <nail x="-65" y="170"/>
+    </transition>
+    <transition id="id249">
+      <source ref="id96"/>
+      <target ref="id96"/>
+      <label kind="guard" x="-465" y="265">t_second &gt;= 1 &amp;&amp; phase_seconds &lt; DESCENT_DURATION - 1</label>
+      <label kind="assignment" x="-465" y="283">env_tick(), t_second = 0</label>
+      <nail x="-65" y="250"/>
+      <nail x="-160" y="250"/>
+      <nail x="-160" y="310"/>
+      <nail x="-65" y="310"/>
+    </transition>
+    <transition id="id250">
+      <source ref="id97"/>
+      <target ref="id97"/>
+      <label kind="guard" x="-465" y="405">t_second &gt;= 1</label>
+      <label kind="assignment" x="-465" y="423">env_tick(), t_second = 0</label>
+      <nail x="-65" y="390"/>
+      <nail x="-160" y="390"/>
+      <nail x="-160" y="450"/>
+      <nail x="-65" y="450"/>
+    </transition>
+  </template>
+  <template>
+    <name x="5" y="5">TASK_CONTROL</name>
+    <declaration>clock t_task;</declaration>
+    <location id="task_l0" x="0" y="0">
+      <name x="-15" y="-31">INIT_SD</name>
+      <label kind="invariant" x="12" y="35">t_task &lt;= INIT_TIME</label>
+    </location>
+    <location id="task_l1" x="0" y="180">
+      <name x="-15" y="149">READ_EPS</name>
+      <label kind="invariant" x="12" y="215">t_task &lt;= 0</label>
+      <committed/>
+    </location>
+    <location id="task_l2" x="0" y="360">
+      <name x="-15" y="329">READ_GNSS</name>
+      <label kind="invariant" x="12" y="395">t_task &lt;= GNSS_WINDOW</label>
+    </location>
+    <location id="task_l3" x="0" y="540">
+      <name x="-15" y="509">READ_TEMP</name>
+      <label kind="invariant" x="12" y="575">t_task &lt;= TEMP_MAX</label>
+    </location>
+    <location id="task_l4" x="0" y="720">
+      <name x="-15" y="689">READ_BARO</name>
+      <label kind="invariant" x="12" y="755">t_task &lt;= BARO_MAX</label>
+    </location>
+    <location id="task_l5" x="0" y="900">
+      <name x="-15" y="869">STORE_DATA</name>
+      <label kind="invariant" x="12" y="935">t_task &lt;= SD_MAX</label>
+    </location>
+    <location id="task_l6" x="0" y="1080">
+      <name x="-15" y="1049">EVALUATE</name>
+      <label kind="invariant" x="12" y="1115">t_task &lt;= 0</label>
+      <committed/>
+    </location>
+    <location id="task_l7" x="0" y="1260">
+      <name x="-15" y="1229">TRANSMIT</name>
+      <label kind="invariant" x="12" y="1295">t_task &lt;= TX_MAX</label>
+    </location>
+    <location id="task_l8" x="0" y="1440">
+      <name x="-15" y="1409">SLEEP</name>
+      <label kind="invariant" x="12" y="1475">t_task &lt;= sleep_limit</label>
+    </location>
+    <init ref="task_l0"/>
+    <transition id="task_e0">
+      <source ref="task_l0"/>
+      <target ref="task_l1"/>
+      <label kind="guard" x="35" y="65">(t_task &gt;= INIT_TIME) &amp;&amp; t_second == 0 &amp;&amp; t_eps &lt; EPS_PERIOD &amp;&amp; t_gnss &lt; GNSS_PERIOD</label>
+      <label kind="synchronisation" x="35" y="83">sd_init!</label>
+      <label kind="assignment" x="35" y="101">sample_eps(), t_task = 0</label>
+    </transition>
+    <transition id="task_e1">
+      <source ref="task_l1"/>
+      <target ref="task_l2"/>
+      <label kind="guard" x="35" y="245">(read_gnss_now()) &amp;&amp; t_second == 0 &amp;&amp; t_eps &lt; EPS_PERIOD &amp;&amp; t_gnss &lt; GNSS_PERIOD</label>
+      <label kind="assignment" x="35" y="263">gnss_frame_seen = false, t_task = 0</label>
+    </transition>
+    <transition id="task_e2">
+      <source ref="task_l1"/>
+      <target ref="task_l6"/>
+      <label kind="guard" x="-835" y="540">(!read_gnss_now()) &amp;&amp; t_second == 0 &amp;&amp; t_eps &lt; EPS_PERIOD &amp;&amp; t_gnss &lt; GNSS_PERIOD</label>
+      <label kind="assignment" x="-835" y="558">init_done = true, t_task = 0</label>
+      <nail x="-850" y="215"/>
+      <nail x="-850" y="1045"/>
+    </transition>
+    <transition id="task_e3">
+      <source ref="task_l2"/>
+      <target ref="task_l3"/>
+      <label kind="guard" x="35" y="425">(t_task &gt;= GNSS_WINDOW &amp;&amp; read_sensors_now()) &amp;&amp; t_second == 0 &amp;&amp; t_eps &lt; EPS_PERIOD &amp;&amp; t_gnss &lt; GNSS_PERIOD</label>
+      <label kind="assignment" x="35" y="443">sample_gnss(), recovery_ready = true, t_task = 0</label>
+    </transition>
+    <transition id="task_e4">
+      <source ref="task_l2"/>
+      <target ref="task_l6"/>
+      <label kind="guard" x="-585" y="730">(t_task &gt;= GNSS_WINDOW &amp;&amp; !read_sensors_now()) &amp;&amp; t_second == 0 &amp;&amp; t_eps &lt; EPS_PERIOD &amp;&amp; t_gnss &lt; GNSS_PERIOD</label>
+      <label kind="assignment" x="-585" y="748">sample_gnss(), recovery_ready = true, t_task = 0</label>
+      <nail x="-600" y="395"/>
+      <nail x="-600" y="1045"/>
+    </transition>
+    <transition id="task_e5">
+      <source ref="task_l3"/>
+      <target ref="task_l4"/>
+      <label kind="guard" x="35" y="35">(t_task &gt;= TEMP_MAX) &amp;&amp; t_second == 0 &amp;&amp; t_eps &lt; EPS_PERIOD &amp;&amp; t_gnss &lt; GNSS_PERIOD</label>
+      <label kind="synchronisation" x="35" y="605">temperature_read!</label>
+      <label kind="assignment" x="35" y="623">t_task = 0</label>
+    </transition>
+    <transition id="task_e6">
+      <source ref="task_l4"/>
+      <target ref="task_l5"/>
+      <label kind="guard" x="35" y="785">((store_now()) &amp;&amp; t_task &gt;= BARO_MAX) &amp;&amp; t_second == 0 &amp;&amp; t_eps &lt; EPS_PERIOD &amp;&amp; t_gnss &lt; GNSS_PERIOD</label>
+      <label kind="synchronisation" x="35" y="803">barometer_read!</label>
+      <label kind="assignment" x="35" y="821">t_task = 0</label>
+    </transition>
+    <transition id="task_e7">
+      <source ref="task_l4"/>
+      <target ref="task_l6"/>
+      <label kind="guard" x="-340" y="860">((!store_now()) &amp;&amp; t_task &gt;= BARO_MAX) &amp;&amp; t_second == 0 &amp;&amp; t_eps &lt; EPS_PERIOD &amp;&amp; t_gnss &lt; GNSS_PERIOD</label>
+      <label kind="synchronisation" x="-340" y="878">barometer_read!</label>
+      <label kind="assignment" x="-340" y="896">t_task = 0</label>
+      <nail x="-350" y="755"/>
+      <nail x="-350" y="1045"/>
+    </transition>
+    <transition id="task_e8">
+      <source ref="task_l5"/>
+      <target ref="task_l6"/>
+      <label kind="guard" x="35" y="35">(t_task &gt;= SD_MAX) &amp;&amp; t_second == 0 &amp;&amp; t_eps &lt; EPS_PERIOD &amp;&amp; t_gnss &lt; GNSS_PERIOD</label>
+      <label kind="synchronisation" x="35" y="965">sd_write!</label>
+      <label kind="assignment" x="35" y="983">t_task = 0</label>
+    </transition>
+    <transition id="task_e9">
+      <source ref="task_l6"/>
+      <target ref="task_l7"/>
+      <label kind="guard" x="35" y="35">(!reset_requested()) &amp;&amp; t_second == 0 &amp;&amp; t_eps &lt; EPS_PERIOD &amp;&amp; t_gnss &lt; GNSS_PERIOD</label>
+      <label kind="synchronisation" x="35" y="1145">evaluate_mission!</label>
+      <label kind="assignment" x="35" y="1163">t_task = 0</label>
+    </transition>
+    <transition id="task_e10">
+      <source ref="task_l7"/>
+      <target ref="task_l8"/>
+      <label kind="guard" x="105" y="1305">((transmit_now()) &amp;&amp; t_task &gt;= TX_MAX) &amp;&amp; t_second == 0 &amp;&amp; t_eps &lt; EPS_PERIOD &amp;&amp; t_gnss &lt; GNSS_PERIOD</label>
+      <label kind="synchronisation" x="105" y="1323">comm_tx!</label>
+      <label kind="assignment" x="105" y="1341">choose_power(), sleep_limit = mission_mode == M_LANDED ? SLEEP_LANDED : SLEEP_NORMAL, t_task = 0</label>
+      <nail x="80" y="1305"/>
+      <nail x="80" y="1395"/>
+    </transition>
+    <transition id="task_e11">
+      <source ref="task_l7"/>
+      <target ref="task_l8"/>
+      <label kind="guard" x="-320" y="1325">((!transmit_now()) &amp;&amp; t_task &gt;= TX_MAX) &amp;&amp; t_second == 0 &amp;&amp; t_eps &lt; EPS_PERIOD &amp;&amp; t_gnss &lt; GNSS_PERIOD</label>
+      <label kind="assignment" x="-320" y="1343">sleep_limit = mission_mode == M_LANDED ? SLEEP_LANDED : SLEEP_NORMAL, t_task = 0</label>
+      <nail x="-100" y="1305"/>
+      <nail x="-100" y="1395"/>
+    </transition>
+    <transition id="task_e12">
+      <source ref="task_l8"/>
+      <target ref="task_l1"/>
+      <label kind="guard" x="635" y="840">(t_task &gt;= sleep_limit) &amp;&amp; t_second == 0 &amp;&amp; t_eps &lt; EPS_PERIOD &amp;&amp; t_gnss &lt; GNSS_PERIOD</label>
+      <label kind="assignment" x="635" y="858">begin_cycle(), t_task = 0</label>
+      <nail x="620" y="1440"/>
+      <nail x="620" y="180"/>
+    </transition>
+    <transition id="id1000">
+      <source ref="task_l2"/>
+      <target ref="task_l2"/>
+      <label kind="synchronisation" x="-390" y="255">gnss_data?</label>
+      <label kind="assignment" x="-390" y="273">gnss_frame_seen = true</label>
+      <nail x="-200" y="280"/>
+      <nail x="-200" y="335"/>
+    </transition>
+    <transition id="v57_reset_task">
+      <source ref="task_l6"/>
+      <target ref="task_l0"/>
+      <label kind="guard" x="440" y="540">reset_requested()</label>
+      <label kind="synchronisation" x="440" y="557">system_reset!</label>
+      <label kind="assignment" x="440" y="574">reset_obc(), t_task = 0</label>
+      <nail x="420" y="1080"/>
+      <nail x="420" y="-40"/>
+      <nail x="0" y="-40"/>
+    </transition>
+  </template>
+  <system>system OBDH, TASK_CONTROL, EPS, GNSS, COMM, SENSORS, SDCARD, ENVIRONMENT;</system>
+  <queries>
+    <query>
+      <formula>E&lt;&gt; OBDH.PRELAUNCH</formula>
+      <comment>RESET_RECOVERY-01: Initial launch preparation reachable</comment>
+    </query>
+    <query>
+      <formula>E&lt;&gt; (reset_done &amp;&amp; reset_origin == M_RECOVERY &amp;&amp; OBDH.INITIALIZATION)</formula>
+      <comment>RESET_RECOVERY-02: Reset really injected in target mode</comment>
+    </query>
+    <query>
+      <formula>E&lt;&gt; (reset_done &amp;&amp; OBDH.SAFE)</formula>
+      <comment>RESET_RECOVERY-03: Safe configuration after reset</comment>
+    </query>
+    <query>
+      <formula>A[] (reset_done imply !new_mission)</formula>
+      <comment>RESET_RECOVERY-04: Reset is not a new mission</comment>
+    </query>
+    <query>
+      <formula>E&lt;&gt; (reset_done &amp;&amp; OBDH.RECOVERY)</formula>
+      <comment>RESET_RECOVERY-05: Recovery actually reached after reset</comment>
+    </query>
+    <query>
+      <formula>E&lt;&gt; (resumed_after_reset &amp;&amp; resumed_mode == M_CLIMB)</formula>
+      <comment>RESET_RECOVERY-06: Correct first nominal mode after reset</comment>
+    </query>
+    <query>
+      <formula>A[] (resumed_after_reset imply resumed_mode == M_CLIMB)</formula>
+      <comment>RESET_RECOVERY-07: No incorrect first resume mode</comment>
+    </query>
+    <query>
+      <formula>A[] (reset_done imply last_phase &gt;= phase_before_reset)</formula>
+      <comment>RESET_RECOVERY-08: No phase regression after valid-context reset</comment>
+    </query>
+    <query>
+      <formula>reset_done --&gt; resumed_after_reset</formula>
+      <comment>RESET_RECOVERY-09: Eventual resume in this controlled scenario</comment>
+    </query>
+    <query>
+      <formula>A[] not deadlock</formula>
+      <comment>RESET_RECOVERY-10: No deadlock</comment>
+    </query>
+    <query>
+      <formula>A[] (OBDH.NIGHT imply last_phase == P_LANDED)</formula>
+      <comment>RESET_RECOVERY-11: Night only after landing</comment>
+    </query>
+    <query>
+      <formula>A[] !tx_in_night</formula>
+      <comment>RESET_RECOVERY-12: No transmission after landing in the night window</comment>
+    </query>
+    <query>
+      <formula>A[] (altitude_m % 20 == 0 &amp;&amp; env_altitude_m % 20 == 0)</formula>
+      <comment>RESET_RECOVERY-13: Altitude grid</comment>
+    </query>
+    <query>
+      <formula>A[] (vertical_speed_cms % 1000 == 0)</formula>
+      <comment>RESET_RECOVERY-14: Vertical speed grid</comment>
+    </query>
+    <query>
+      <formula>A[] (temp1_dC % 20 == 0 &amp;&amp; temp2_dC % 20 == 0 &amp;&amp; temp3_dC % 20 == 0 &amp;&amp; temp_bmp_dC % 20 == 0)</formula>
+      <comment>RESET_RECOVERY-15: Temperature grid</comment>
+    </query>
+    <query>
+      <formula>A[] (comm_tx_power == TX_POWER_LOW || comm_tx_power == TX_POWER_HIGH)</formula>
+      <comment>RESET_RECOVERY-16: RF power domain</comment>
+    </query>
+    <query>
+      <formula>A[] (mission_mode == M_INITIALIZATION imply OBDH.INITIALIZATION)</formula>
+      <comment>RESET_RECOVERY-17: Mode mirror after initialization/reset</comment>
+    </query>
+  </queries>
+</nta>

@@ -1,0 +1,12 @@
+HAB OBDH 5.7 — campanha de tolerância a falhas
+Base: HAB_OBDH_5.6.2.xml (preservada). Resultados da base reportados pelo usuário: 100/100 verdes.
+
+Abra cada XML separadamente no UPPAAL; execute as queries no Verifier e registre os resultados na matriz CSV. Todas as propriedades foram formuladas para serem satisfeitas; nenhum resultado da versão 5.7 foi executado ou confirmado neste ambiente.
+
+Ordem sugerida: RESET_PRELAUNCH, RESET_CLIMB, RESET_DESCENT, RESET_LANDED, RESET_SAFE, RESET_RECOVERY, RESET_NIGHT, EPS_GNSS, ENERGY_OSCILLATION, CONTEXT_CORRUPT.
+
+Reset: evento controlado na fronteira EVALUATE do TASK_CONTROL, injetado uma vez no modo selecionado. Não representa o timeout físico do watchdog, brownout elétrico ou reset durante uma transação de periférico. OBDH mantém suas oito localidades e 17 transições operacionais. Adiciona-se uma transição de reset por cenário que a exige, mais a correspondente emissão no TASK_CONTROL. SDCARD recebe sd_init também quando já disponível.
+Persistência: registro abstrato (fase, altitude de lançamento e máxima, flags e indicador de integridade), escrito atomicamente em checkpoints de aquisição e mudanças de fase. Não implementa CRC real, desgaste de EEPROM, gravação interrompida ou redundância. Corrupção total: registro inválido, falha crítica mantida, permanência em SAFE sem transmissão; nenhuma fase é inferida sem contexto. Política conservadora provisória.
+RESET_NIGHT mantém a janela noturna completa do cenário base; pode exigir mais passos de busca. EPS_GNSS simula perda de GNSS de 190 a 360 s e bateria crítica de 200 a 300 s. ENERGY_OSCILLATION alterna ADC 390/391 de 200 a 250 s e 401/402 de 250 a 360 s, depois 410 estável.
+Os modelos preservam as discretizações da base. São cenários controlados, não verificação exaustiva de todas as combinações de falhas. As queries de alcançabilidade mostram possibilidade; as invariantes e leads-to avaliam todas as trajetórias do cenário, sob as abstrações adotadas.
+Validação realizada: XML bem formado, unicidade de identificadores, referências de localidades e contagem de templates. Sem verifyta neste ambiente; sintaxe semântica e resultados aguardam execução no UPPAAL.

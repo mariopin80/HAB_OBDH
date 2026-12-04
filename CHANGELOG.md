@@ -234,3 +234,8 @@ Archived file `HAB_OBDH_v4.0.ino` · 2026-04-15
 - Changes the return from `NIGHT` to `LAND` regardless of which state entered the night loop. The source marks v4.0 as untested on hardware.
 
 [Source snapshot](https://github.com/mariopin80/HAB_OBDH/tree/fdf6d0913026c8439b11dce2a32f053d733edda6) · [Compare with v3.1](https://github.com/mariopin80/HAB_OBDH/compare/0cfe1428061af5b855eebd36e22013be7cafd06c...fdf6d0913026c8439b11dce2a32f053d733edda6)
+
+
+## v5.0 - Experimental research baseline
+
+See [release notes](RELEASE_NOTES_v5.0.md) and the [engineering report](docs/ENGINEERING_REPORT.pt-BR.md).

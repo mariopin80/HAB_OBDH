@@ -1,0 +1,13 @@
+# Preserve the exact research artifact bytes across operating systems.
+HAB_OBDH/** -text
+tests/** -text
+formal/** -text
+archive/** -text
+evidence/** -text
+docs/** -text
+README.md -text
+README.pt-BR.md -text
+RELEASE_NOTES_v5.0.md -text
+SHA256SUMS.txt -text
+PUBLICAR_V5.0.ps1 -text
+PUBLICAR_V5.0.bat -text

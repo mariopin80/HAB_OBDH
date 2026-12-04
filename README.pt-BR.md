@@ -1,42 +1,11 @@
-# HAB OBDH — SAIRUS
+# HAB OBDH — SAIRUS | baseline de pesquisa v5.0
 
-[Read in English](README.md)
+[English](README.md)
 
-Software de voo Arduino do computador de bordo (OBC/OBDH) do balão de alta altitude desenvolvido no **IFSP, Campus Boituva**, pelo Prof. Mario Pin. Adquire dados de GPS, temperatura, barometria e alimentação, grava no cartão SD e transmite telemetria binária pelo rádio Ebyte E32.
+Firmware modular experimental e acervo de modelos formais do OBDH para balões de grande altitude do IFSP Boituva. **v5.0** é a identificação pretendida do pacote de pesquisa; o firmware preserva o identificador original **6.0.0-alpha.2** e a baseline formal é **UPPAAL 5.8.1**, composta por 19 cenários. **Não qualificado para voo.** Releases anteriores permanecem históricos.
 
-## Versões que voaram
+Leia o [relatório de engenharia](docs/ENGINEERING_REPORT.pt-BR.md) para a sequência de desenvolvimento, arquitetura, discretização, falhas, correções, rastreabilidade, resultados e limitações. As [notas originais de implementação](docs/IMPLEMENTATION_ORIGINAL.pt-BR.md) descrevem pinagem, bibliotecas, configuração e dependências. O README original antecede a última compilação Arduino; veja o relatório atualizado.
 
-| Missão | Firmware |
-| --- | --- |
-| SAIRUS I | [v1.10](https://github.com/mariopin80/HAB_OBDH/releases/tag/v1.10) |
-| SAIRUS II | [v2.7](https://github.com/mariopin80/HAB_OBDH/releases/tag/v2.7) |
+O firmware está em `HAB_OBDH/`; abra `HAB_OBDH/HAB_OBDH.ino` no Arduino IDE. A referência AREF externa de 3,3 V requer placa preparada. Os XMLs históricos estão em `formal/history/` e as campanhas completas em `formal/campaigns/`. Para repetir a auditoria final no Windows, entre em `formal/campaigns/HAB_OBDH_5.8.1_auditoria/HAB_OBDH_5.8.1_auditoria/` e execute `Executar_Verificacao_5.8.1.bat` com `verifyta.exe`. Os arquivos originais estão em `archive/`, as evidências em `evidence/` e os testes de host em `tests/` (`bash tests/run_tests.sh` com g++).
 
-As versões v3.0, v3.1 e v4.0 são evoluções experimentais posteriores aos voos. Os cabeçalhos da v3.1 e da v4.0 registram que essas versões não foram testadas em hardware.
-
-## Histórico de versões
-
-Os 23 sketches recuperados do acervo estão disponíveis em [Releases](https://github.com/mariopin80/HAB_OBDH/releases). Cada entrada do [histórico de alterações](CHANGELOG.pt-BR.md) identifica o arquivo original, aponta para o código e traz a comparação com a versão anterior. O histórico Git foi reconstruído a partir dos arquivos preservados. As datas do histórico vêm dos cabeçalhos dos sketches.
-
-A identificação das versões segue os nomes dos arquivos do acervo. O primeiro sketch ganhou um cabeçalho com a versão e os rótulos de v1.5, v1.7b e v3.1 foram corrigidos. O restante de cada sketch foi conferido byte a byte com o acervo.
-
-## Abrir um sketch
-
-Baixe **Source code (zip)** no release desejado, extraia o arquivo e abra `HAB_OBDH/HAB_OBDH.ino` na IDE Arduino. Selecione a placa e o core Arduino correspondentes ao hardware do OBDH. O sketch em `main` é a versão de desenvolvimento v4.0.
-
-Os sketches usam `SoftwareSerial`, `TinyGPS`, a biblioteca do E32 com `EBYTE.h`, `OneWire`, `DallasTemperature`, `Adafruit_BMP085` e `SdFat`. Instale `LowPower` para v1.7b, v1.8, v1.9 e da v2.6 em diante. Da v3.0 em diante, o código usa também `<avr/wdt.h>` do core AVR. O código da v2.0.0 à v2.1 indica SdFat 2.1.0. Para o rádio, use a biblioteca que oferece a classe `EBYTE` e o método `SendStruct()` usados no sketch.
-
-## Conexões nas versões de voo
-
-As direções dos pinos são relativas ao OBDH. As duas seriais são inicializadas a 9600 baud.
-
-| Sinal | v1.10 | v2.7 |
-| --- | --- | --- |
-| RX / TX serial do E32 | D7 / D6 | D7 / D6 |
-| M0 / M1 do E32 | D4 / D5 | D4 / D5 |
-| RX / TX serial do GPS | D8 / D9 | D8 / D9 |
-| Dados dos sensores OneWire | D3 | D3 |
-| Chip select SPI do SD | D10 | D10 |
-| Medição da bateria | A0 | A1 |
-| Medição do painel solar | A1 | A0 |
-
-A v2.7 seleciona `analogReference(EXTERNAL)` e indica referência externa de 3,3 V no hardware daquela versão. Os valores analógicos são armazenados em contagens do ADC. O registro em SD é gravado em `teste3.txt`. O rádio transmite a estrutura `DATA` em formato binário bruto. Use no receptor a disposição de campos da versão correspondente do firmware.
+**Resultados:** 308/313 na 5.8 (CSV original), 313/313 na 5.8.1 (captura da execução; CSV final não recuperado), 14 grupos de testes de host reexecutados e aprovados, 30.252 B Flash e 1.312 B SRAM global segundo a compilação Uno registrada. Os 19 hashes XML e a contagem de 313 queries foram conferidos. A verificação UPPAAL e compilação AVR não foram repetidas nesta consolidação. Conformidade modelo–firmware, integração em hardware e validação em voo ainda pendentes.

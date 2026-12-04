@@ -1,0 +1,16 @@
+HAB OBDH 5.8 - AUDITORIA E REGRESSAO
+==================================
+1. Extraia a pasta inteira e execute Executar_Verificacao_5.8.bat.
+2. Se solicitado, selecione o verifyta.exe do UPPAAL instalado.
+3. Envie Resultados_*/Resultados_5.8.csv e os logs de eventuais falhas.
+
+19 modelos, 313 queries: 16 modelos de regressao (264 queries) e 3 modelos de auditoria (49 queries).
+Os modelos REG_562 e REG_57 sao copias byte a byte dos modelos anteriores; apenas os nomes mudam. O manifesto registra SHA-256. Os resultados anteriores sao os relatados pelo usuario, nao uma leitura de logs. Todos os resultados da nova campanha estao pendentes.
+
+AUDIT_LONG_CLIMB: subida de 900 s e descida de 450 s (em vez de 600 e 300). Verifica testemunhas de TX efetiva nos modos PRELAUNCH, CLIMB (20/30 dBm), DESCENT e LANDED e progresso nominal.
+AUDIT_SAFE_DESCENT: bateria 410 ate 200 s, 390 ate 240 s, 395 ate 900 s e depois 410. Mantem SAFE durante a mudanca fisica para descida; testa beacon em SAFE e retorno direto a DESCENT.
+AUDIT_SAFE_LANDING: mesmo perfil, mas retorno a 410 em 1200 s, depois do pouso fisico. Testa recuperacao para LANDED e beacon de localizacao.
+
+Observadores passivos sao atualizados na emissao de comm_tx! e na mudanca de fase fisica. Nao alteram guards, sincronizacoes, localidades, geometria ou decisoes operacionais. Os modelos de auditoria derivam de 5.7 EPS_GNSS com TEST_CASE=NOMINAL e sem injecao de reset; apenas os perfis de ambiente foram estendidos. A verificacao de TX representa a transacao abstrata, nao RF entregue. Os testes de intervalo verificam limites minimos e prioridade de potencia, nao atraso maximo de transmissao.
+
+Nao foi executado verifyta neste ambiente. A nova campanha e uma proposta de fechamento, nao uma baseline 5.8 ja aprovada. Se uma query falhar, conservar o log e investigar antes de mudar o requisito ou o modelo.

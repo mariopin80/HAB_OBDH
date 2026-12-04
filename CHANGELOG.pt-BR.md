@@ -234,3 +234,8 @@ Arquivo do acervo `HAB_OBDH_v4.0.ino` · 15/04/2026
 - Altera a saída de `NIGHT` para `LAND`, independentemente do estado anterior à noite. O cabeçalho indica que a v4.0 não foi testada em hardware.
 
 [Código da versão](https://github.com/mariopin80/HAB_OBDH/tree/fdf6d0913026c8439b11dce2a32f053d733edda6) · [Comparar com v3.1](https://github.com/mariopin80/HAB_OBDH/compare/0cfe1428061af5b855eebd36e22013be7cafd06c...fdf6d0913026c8439b11dce2a32f053d733edda6)
+
+
+## v5.0 - Baseline experimental de pesquisa
+
+Consulte as [notas da versão](RELEASE_NOTES_v5.0.md) e o [relatório de engenharia](docs/ENGINEERING_REPORT.pt-BR.md).
